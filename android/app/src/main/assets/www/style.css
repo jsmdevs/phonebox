@@ -2667,6 +2667,7 @@ body.shifted-grid #pager > .page > .grid { transform: translate(var(--shift-x, 0
 body.shifted #night > * { transform: translate(var(--night-x, 0), var(--night-y, 0)); transition: transform 3s ease; }
 body::after { content: ""; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 85; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.5s ease; }
 body.dimmed::after { opacity: .65; pointer-events: auto; }
+body.blackout::after { opacity: 1; pointer-events: auto; } /* PC idle: pure black, over the page dots too */
 body.waking::after { opacity: 0; pointer-events: auto; transition: opacity .2s ease; }
 /* New Year fireworks (fireworks.js): over the pages and the idle dim, under a permission prompt, and never takes a touch */
 #fireworks { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 86; pointer-events: none; background: rgba(0, 0, 0, .4); opacity: 0; transition: opacity 1.5s ease; }
