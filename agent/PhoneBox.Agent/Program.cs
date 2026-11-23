@@ -1112,6 +1112,8 @@ object State(IServiceProvider sp, long? ev, bool includeAndroid = true, string? 
         events = ev is { } since ? push.Since(since).Where(e => e.Reaches(device)).ToList() : [],
         pc = sp.GetRequiredService<SystemMonitor>().Read(), // a panel reads it: GPU data is wanted (#1474)
         rtss = StateParts.Read("rtss", () => cfgNow is not null && RtssMonitor.WidgetShown(cfgNow) ? sp.GetRequiredService<RtssMonitor>().Snapshot() : null),
+        // seconds since the last keyboard or mouse input on this PC; only read while the panel's blackout is switched on
+        idleSec = sp.GetRequiredService<ConfigStore>().Get().Display.BlackoutMin > 0 ? (double?)Math.Round(Idle.SecondsCached()) : null,
         // the last reading only: a widget that shows the media asks for fresh ones through GET /api/media (#523)
         media = mediaNow,
         audio = audioNow,
