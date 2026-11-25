@@ -485,6 +485,10 @@ public class ConfigTests
         Assert.False(Load("{}").Display.LcdRetention);
         Assert.True(Load("""{ "display": { "lcdRetention": true } }""").Display.LcdRetention);
         Assert.False(Load("""{ "display": { "lcdRetention": "true" } }""").Display.LcdRetention);
+        Assert.Equal(0, defaults.IdleClockMin);
+        Assert.Equal(1440, Load("""{ "display": { "idleClockMin": 99999 } }""").Display.IdleClockMin);
+        Assert.Equal(0, Load("""{ "display": { "idleClockMin": -5 } }""").Display.IdleClockMin);
+        Assert.Equal(5, Load("""{ "display": { "idleClockMin": 5 } }""").Display.IdleClockMin);
         Assert.Equal(0, defaults.BlackoutMin);
         Assert.Equal(1440, Load("""{ "display": { "blackoutMin": 99999 } }""").Display.BlackoutMin);
         Assert.Equal(0, Load("""{ "display": { "blackoutMin": -5 } }""").Display.BlackoutMin);
