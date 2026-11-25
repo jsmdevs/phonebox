@@ -131,6 +131,7 @@ builder.Services.AddSingleton<CommandRunner>();
 builder.Services.AddSingleton<ApprovalStore>();
 builder.Services.AddSingleton<CopilotApprovals>();
 builder.Services.AddSingleton<HomeAssistant>();
+builder.Services.AddSingleton<TuyaCloud>();
 builder.Services.AddSingleton<AppConsole>();
 builder.Services.AddSingleton<Dictation>();
 builder.Services.AddSingleton<SpectrumAnalyzer>();
@@ -910,6 +911,8 @@ app.MapPost("/api/computer-time/clear", (ComputerTime time) => time.Clear()
     : Results.Json(new { error = "The recorded times could not be deleted from the disk yet; it tries again" }, statusCode: 503));
 app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, CancellationToken ct) =>
     Results.Json(await MqttConnection.TestAsync(MqttConfig.ForTest(body, cfg.Get().Mqtt), ct)));
+// Settings › General › Battery care › Smart Life › Load devices (local only; only the credentials in the body are used)
+app.MapPost("/api/tuya/devices", async (TuyaConfig body, TuyaCloud tuya) => Results.Json(await tuya.ListAsync(body)));
 
 // Settings › General › Photo frame › Immich › Load albums (local only: not on the Wi-Fi allow-list). The key in the body
 // is used for this request only; the saved one stands in when the address is unchanged and the field was left empty.
