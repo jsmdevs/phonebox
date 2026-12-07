@@ -644,6 +644,7 @@
       's.display.h12': '12-hour (2:05 PM)',
       's.display.showSeconds': 'Show seconds on the clock',
       's.display.vibrate': 'Vibrate when a session finishes or needs input',
+      's.display.touchVibration': 'Vibrate when you touch the panel (buttons, the Trackpad)',
       's.display.finishToast': 'Show a message when a session finishes',
       's.display.finishSound': 'Sound when a session finishes',
       's.display.approvalSound': 'Sound when a permission prompt appears',
