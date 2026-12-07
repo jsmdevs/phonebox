@@ -499,6 +499,9 @@ nav a.on::before { color: var(--accent); }
 .idx-links[hidden] { display: none; }
 .idx-group a { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 13px; }
 .idx-group a .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-pill { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; line-height: 1.6; vertical-align: middle; text-transform: none; white-space: nowrap; background: rgba(56, 189, 248, .16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, .4); }
+.new-pill.fork { background: rgba(250, 204, 21, .14); color: #fde047; border-color: rgba(250, 204, 21, .45); }
+.new-pill.dot { width: 7px; height: 7px; padding: 0; margin-left: 6px; font-size: 0; background: #38bdf8; border: none; }
 .idx-group a .st { flex: none; font-size: 11px; color: var(--muted); max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idx-group a[hidden], .idx-group[hidden], .idx-rest[hidden], .idx-rest a[hidden] { display: none; }
 /* focus mode hides through a class, never the hidden attribute: loadInfo() already uses that attribute per system */
@@ -6595,10 +6598,12 @@ function slugOf(card) {
   const fromId = (card.id || '').replace(/(Card|Settings)$/, '');
   const heading = card.querySelector('h3');
   const fromKey = (heading?.getAttribute('data-i18n') || '').replace(/^s\./, '').replace(/\.(title|name)$/, '');
-  const fromText = (heading?.textContent || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const fromText = headingText(heading).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   return (fromId || fromKey || fromText || 'card').replace(/[^A-Za-z0-9]+/g, '-');
 }
-function cardTitle(card) { return (card.querySelector('h3')?.textContent || '').trim(); }
+// a heading's own words, without the "New feature" pill (fork patch)
+function headingText(el) { return el ? [...el.childNodes].filter((n) => !n.classList?.contains('new-pill')).map((n) => n.textContent).join('').trim() : ''; }
+function cardTitle(card) { return headingText(card.querySelector('h3')); }
 
 // the one value a card can report while closed: a boolean reads as On/Off, a missing one as Not set, and a card with
 // no `data-status` says nothing rather than a guess
@@ -6692,6 +6697,7 @@ function buildIndex({ keepView = false } = {}) {
   host.append(rest);
   refreshIndexStatus();
   filterIndex(query);
+  renderNewBadges();
   markIndex({ reveal: !keepView });
   if (keepView) {
     if (nav) nav.scrollTop = navTop;
@@ -6783,6 +6789,74 @@ function bindIndex() {
   if (clear) clear.addEventListener('click', () => { if (input) { input.value = ''; input.focus(); } filterIndex(''); });
 }
 
+// ---------------------------------------------------------------- "New feature" badges (fork patch)
+// A pill on the settings that are new to you: in the list, on the card's heading and next to each new field. The fork's
+// own features say so (FORK_FEATURES, kept by hand with each patch); anything else is new because this browser has
+// not seen it before, so a merge of a newer PhoneBox marks its new settings and cards by itself. A card's pills go
+// once you have opened it and moved on. UPSTREAM_SEED: what the v0.10.14 merge brought, before these pills existed.
+const FORK_FEATURES = new Set(["display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region"]);
+const UPSTREAM_SEED = new Set(["bambu.enabled", "batteries.corsair", "bridge.clipboard", "bridge.copyCodes", "bridge.notifications", "charge.reminderAutoDismiss", "charge.reminders", "claude.answerQuestions", "claude.replyOnStop", "claude.typedAnswers", "display.approvalSound", "display.approvalTone", "display.controlsSide", "display.eInk", "display.finishToastSec", "display.finishTone", "display.noShadows", "display.notifySound", "display.notifyTone", "display.rotationSec", "display.standby", "display.standbyGraceSec", "display.weekStart", "display.widgetFill", "gentleShell.phoneApprovals", "gentleShell.sessions", "gentleShell.shareSessionTitles", "ignoredDeviceSerials", "klipper.enabled", "libreHardwareMonitorPort", "llamaSwap.refreshSeconds", "llamaSwap.url", "mqtt.caFile", "mqtt.cleanSession", "mqtt.clientId", "mqtt.enabled", "mqtt.host", "mqtt.keepAliveSec", "mqtt.pinnedFingerprint", "mqtt.port", "mqtt.tls", "mqtt.transport", "mqtt.username", "mqtt.webSocketPath", "mqtt.willPayload", "mqtt.willRetain", "mqtt.willTopic", "night.torch", "night.torchMin", "nvidiaSmi", "octoPrint.enabled", "pi.phoneApprovals", "pi.sessions", "pi.shareSessionTitles", "slack.enabled", "stocks", "vibe.phoneApprovals", "vibe.sessions", "vibe.shareSessionTitles", "vibe.timeoutSec", "websites.enabled", "websites.everySec", "workBuddy.alwaysAllow", "workBuddy.alwaysCountdownSec", "workBuddy.onlyWhenAway", "workBuddy.phoneApprovals", "workBuddy.progressDetail", "workBuddy.sessions", "workBuddy.shareSessionTitles", "workBuddy.showProgress", "workBuddy.showUsage", "workBuddy.timeoutSec"]);
+const NEW_KEY = 'pb-new-seen';
+let newSeen = null, newOpen = '';
+const cardBinds = (card) => [...card.querySelectorAll('[data-bind]')].map((e) => e.dataset.bind);
+function loadNewSeen() {
+  if (newSeen) return;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(NEW_KEY) || 'null'); } catch (_) {}
+  if (!saved || !Array.isArray(saved.binds) || !Array.isArray(saved.slugs)) {
+    // first visit with the pills: everything here counts as seen except the fork's features and the last merge's
+    const fresh = (b) => FORK_FEATURES.has(b) || UPSTREAM_SEED.has(b);
+    saved = { binds: generalCards().flatMap(cardBinds).filter((b) => !fresh(b)),
+      slugs: generalCards().filter((c) => !cardBinds(c).some(fresh)).map((c) => c.dataset.slug) };
+    try { localStorage.setItem(NEW_KEY, JSON.stringify(saved)); } catch (_) {}
+  }
+  newSeen = { binds: new Set(saved.binds), slugs: new Set(saved.slugs) };
+}
+function markNewSeen(slug) {
+  const card = slug && cardBySlug(slug);
+  if (!card || !newSeen) return;
+  newSeen.slugs.add(slug);
+  for (const b of cardBinds(card)) newSeen.binds.add(b);
+  try { localStorage.setItem(NEW_KEY, JSON.stringify({ binds: [...newSeen.binds], slugs: [...newSeen.slugs] })); } catch (_) {}
+}
+/** 'fork', 'new' or '' for a card. */
+function cardNewness(card) {
+  const binds = cardBinds(card).filter((b) => !newSeen.binds.has(b));
+  if (!binds.length && newSeen.slugs.has(card.dataset.slug)) return '';
+  return binds.some((b) => FORK_FEATURES.has(b)) ? 'fork' : 'new';
+}
+function newPill(kind) {
+  const pill = h('span', { class: 'new-pill' + (kind === 'fork' ? ' fork' : ''), title: t(kind === 'fork' ? 's.new.forkHint' : 's.new.upstreamHint') }, t('s.new.badge'));
+  return pill;
+}
+function renderNewBadges() {
+  if (!generalCards().length) return;
+  loadNewSeen();
+  document.querySelectorAll('.new-pill').forEach((p) => p.remove());
+  const areas = new Set();
+  for (const card of generalCards()) {
+    const kind = cardNewness(card);
+    if (!kind) continue;
+    areas.add(card.dataset.area);
+    card.querySelector('h3')?.append(newPill(kind));
+    document.querySelector(`#nav a[data-slug="${CSS.escape(card.dataset.slug)}"] .nm`)?.append(newPill(kind));
+    for (const el of card.querySelectorAll('[data-bind]')) {
+      if (newSeen.binds.has(el.dataset.bind)) continue;
+      const label = el.closest('label.check')?.querySelector('span') || el.closest('.field')?.querySelector('label');
+      if (label && !label.querySelector('.new-pill')) label.append(newPill(FORK_FEATURES.has(el.dataset.bind) ? 'fork' : 'new'));
+    }
+  }
+  for (const area of areas) document.querySelector(`#idx-toggle-${CSS.escape(area)}`)?.append(h('span', { class: 'new-pill dot', title: t('s.new.badge') }));
+}
+/** The card you were on loses its pills once you open another one (or leave the page). */
+function trackNewSeen() {
+  const r = currentRoute();
+  const open = !r.legacy && r.area !== 'layout' ? r.slug : '';
+  if (newOpen && newOpen !== open) { markNewSeen(newOpen); renderNewBadges(); }
+  newOpen = open;
+}
+window.addEventListener('pagehide', () => markNewSeen(newOpen));
+
 // A save or a language change draws the same setting again, and the reader keeps the place and the field they were in:
 // only a real navigation scrolls to the top and moves the focus onto the setting its address names.
 function route({ keepView = false } = {}) {
@@ -6792,6 +6866,7 @@ function route({ keepView = false } = {}) {
   document.querySelectorAll('section').forEach((s) => s.classList.toggle('on', s.id === id));
   applyFocus(focused ? r : null, keepView);
   markIndex({ reveal: !keepView });
+  trackNewSeen();
   if (id === 'webhooks') loadPushed();
   if (focused && !keepView) window.scrollTo(0, 0);
   fitLeads();
