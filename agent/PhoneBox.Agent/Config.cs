@@ -442,6 +442,31 @@ public sealed class DisplayConfig
     public int IdleClockMin { get; set; }
     /// <summary>OLED burn-in protection: cover the panel with pure black this many minutes after <see cref="IdleClockMin"/> (after the PC's last input when that is 0); 0 = never.</summary>
     public int BlackoutMin { get; set; }
+    // OLED rest (fork patch). Each protection has its own switch; the panel (main.js, applyWear) does the work.
+    /// <summary>OLED rest: after <see cref="RestEveryMin"/> minutes with the pages on screen, a countdown card warns and the panel rests.</summary>
+    public bool RestEnabled { get; set; }
+    /// <summary>Minutes with the pages on screen between two rests (10–480).</summary>
+    public int RestEveryMin { get; set; } = 60;
+    /// <summary>Minutes the panel rests (1–60).</summary>
+    public int RestMin { get; set; } = 2;
+    /// <summary>Seconds of countdown before a rest (0–60, 0 = rest without a warning).</summary>
+    public int RestWarnSec { get; set; } = 10;
+    /// <summary>What a rest shows: black (pure black) or clock (the night clock).</summary>
+    public string RestMode { get; set; } = "black";
+    /// <summary>OLED rest: every <see cref="MoveEveryMin"/> minutes the widgets change sides (mirrored layouts).</summary>
+    public bool MoveEnabled { get; set; }
+    /// <summary>Minutes between two moves (5–240).</summary>
+    public int MoveEveryMin { get; set; } = 30;
+    /// <summary>OLED rest: after <see cref="FadeAfterH"/> hours of continuous use the panel darkens by up to <see cref="FadeLevel"/> %.</summary>
+    public bool FadeEnabled { get; set; }
+    /// <summary>Hours of continuous use before the panel starts to darken (1–12).</summary>
+    public int FadeAfterH { get; set; } = 2;
+    /// <summary>How much darker the panel ends up, in % (10–80).</summary>
+    public int FadeLevel { get; set; } = 40;
+    /// <summary>OLED rest: count the hours on screen per day and warn once past <see cref="UsageLimitH"/>.</summary>
+    public bool UsageEnabled { get; set; }
+    /// <summary>Daily limit of hours on screen (1–24).</summary>
+    public int UsageLimitH { get; set; } = 8;
     /// <summary>Screen pinning: Home and Recents stay on the panel.</summary>
     public bool Pin { get; set; }
     /// <summary>The panel is the phone's home app: it starts after a reboot and Home returns to it.</summary>
@@ -1335,6 +1360,14 @@ public sealed partial class ConfigStore(string path)
         c.Display.Wallpaper.Blur = Math.Clamp(c.Display.Wallpaper.Blur, 0, 20);
         c.Display.IdleClockMin = Math.Clamp(c.Display.IdleClockMin, 0, 1440);
         c.Display.BlackoutMin = Math.Clamp(c.Display.BlackoutMin, 0, 1440);
+        c.Display.RestEveryMin = Math.Clamp(c.Display.RestEveryMin, 10, 480);
+        c.Display.RestMin = Math.Clamp(c.Display.RestMin, 1, 60);
+        c.Display.RestWarnSec = Math.Clamp(c.Display.RestWarnSec, 0, 60);
+        c.Display.RestMode = c.Display.RestMode is "clock" ? "clock" : "black";
+        c.Display.MoveEveryMin = Math.Clamp(c.Display.MoveEveryMin, 5, 240);
+        c.Display.FadeAfterH = Math.Clamp(c.Display.FadeAfterH, 1, 12);
+        c.Display.FadeLevel = Math.Clamp(c.Display.FadeLevel, 10, 80);
+        c.Display.UsageLimitH = Math.Clamp(c.Display.UsageLimitH, 1, 24);
         c.Display.UnreachableNightDelayMin = Math.Clamp(c.Display.UnreachableNightDelayMin, 1, 30);
         // a language the panel does not have falls back to following the phone / browser. Matched case-insensitively
         // so "PT-br" still resolves, but stored in its canonical casing: i18n.js looks pt-BR up by exact code.
