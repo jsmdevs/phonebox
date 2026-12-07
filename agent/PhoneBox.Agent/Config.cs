@@ -366,6 +366,8 @@ public sealed class DisplayConfig
     /// <summary>Vibration strength for a finished session: default (phone setting), soft, medium or strong.</summary>
     [JsonConverter(typeof(LenientStringJsonConverter))]
     public string FinishVibrationStrength { get; set; } = "default";
+    /// <summary>Vibrate when the panel is touched (buttons, the Trackpad). false turns every touch vibration off (fork patch).</summary>
+    public bool TouchVibration { get; set; } = true;
     /// <summary>Show a message when a session finishes. The "needs input" message always shows.</summary>
     public bool FinishToast { get; set; } = true;
     /// <summary>How long that message stays, in seconds (3-30); 0 keeps it until it is tapped (#1164).</summary>
@@ -471,7 +473,7 @@ public sealed class DisplayConfig
     // OLED rest (fork patch). Each protection has its own switch; the panel (main.js, applyWear) does the work.
     /// <summary>OLED rest: after <see cref="RestEveryMin"/> minutes with the pages on screen, a countdown card warns and the panel rests.</summary>
     public bool RestEnabled { get; set; }
-    /// <summary>Minutes with the pages on screen between two rests (10–480).</summary>
+    /// <summary>Minutes with the pages on screen between two rests (1–480).</summary>
     public int RestEveryMin { get; set; } = 60;
     /// <summary>Minutes the panel rests (1–60).</summary>
     public int RestMin { get; set; } = 2;
@@ -481,7 +483,7 @@ public sealed class DisplayConfig
     public string RestMode { get; set; } = "black";
     /// <summary>OLED rest: every <see cref="MoveEveryMin"/> minutes the widgets change sides (mirrored layouts).</summary>
     public bool MoveEnabled { get; set; }
-    /// <summary>Minutes between two moves (5–240).</summary>
+    /// <summary>Minutes between two moves (1–240).</summary>
     public int MoveEveryMin { get; set; } = 30;
     /// <summary>OLED rest: after <see cref="FadeAfterH"/> hours of continuous use the panel darkens by up to <see cref="FadeLevel"/> %.</summary>
     public bool FadeEnabled { get; set; }
@@ -1444,11 +1446,11 @@ public sealed partial class ConfigStore(string path)
         c.Display.Wallpaper.CropZoom = Math.Clamp(c.Display.Wallpaper.CropZoom, 100, 400);
         c.Display.IdleClockMin = Math.Clamp(c.Display.IdleClockMin, 0, 1440);
         c.Display.BlackoutMin = Math.Clamp(c.Display.BlackoutMin, 0, 1440);
-        c.Display.RestEveryMin = Math.Clamp(c.Display.RestEveryMin, 10, 480);
+        c.Display.RestEveryMin = Math.Clamp(c.Display.RestEveryMin, 1, 480);
         c.Display.RestMin = Math.Clamp(c.Display.RestMin, 1, 60);
         c.Display.RestWarnSec = Math.Clamp(c.Display.RestWarnSec, 0, 60);
         c.Display.RestMode = c.Display.RestMode is "clock" ? "clock" : "black";
-        c.Display.MoveEveryMin = Math.Clamp(c.Display.MoveEveryMin, 5, 240);
+        c.Display.MoveEveryMin = Math.Clamp(c.Display.MoveEveryMin, 1, 240);
         c.Display.FadeAfterH = Math.Clamp(c.Display.FadeAfterH, 1, 12);
         c.Display.FadeLevel = Math.Clamp(c.Display.FadeLevel, 10, 80);
         c.Display.UsageLimitH = Math.Clamp(c.Display.UsageLimitH, 1, 24);

@@ -3788,6 +3788,7 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "panel.usageToday": "Hoy en pantalla: {time}",
       "s.wear.title": "Descansos anti burn-in",
       "s.new.badge": "Nueva función",
+      "s.display.touchVibration": "Vibrar al tocar el panel (botones, el Trackpad)",
       "s.new.forkHint": "Una función propia de tu fork. Se quita cuando abrís este ajuste.",
       "s.new.upstreamHint": "Nueva desde la última vez que miraste, llegó con una versión nueva de PhoneBox. Se quita cuando abrís este ajuste.",
       "s.wear.lead": "Más protección para un panel que pasa horas encendido mientras usás la PC. Cada una se activa por separado.",
