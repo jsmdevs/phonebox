@@ -177,8 +177,11 @@ try {
     if ($Check) { Log "Hay version nueva ($tag). Modo -Check: no se hizo nada."; return }
 
     # ---------------------------------------------------------------- chequeos previos
-    $script:adb = (Get-Command adb -ErrorAction SilentlyContinue).Source
+    $script:adb = @((Get-Command adb -ErrorAction SilentlyContinue).Source, 'C:\adb\adb.exe',
+        "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe") + @(Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter 'Google.PlatformTools*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'platform-tools\adb.exe' }) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     if (-not $script:adb) { throw 'No encuentro adb' }
+    $env:Path = (Split-Path $script:adb) + ';' + $env:Path   # install.ps1 lo busca en el PATH
     foreach ($tool in 'dotnet', 'java') { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Falta $tool" } }
     $localProps = Join-Path $RepoDir 'android\local.properties'
     if (-not (Test-Path $localProps)) { throw "Falta $localProps (ruta del Android SDK)" }
@@ -245,9 +248,9 @@ try {
 
     # ---------------------------------------------------------------- tests y build
     RunCmd 'tests' 'dotnet test agent\PhoneBox.Agent.Tests --nologo -v q' $wt
-    RunCmd 'apk' 'gradlew.bat assembleRelease --console=plain -q' (Join-Path $wt 'android')
+    RunCmd 'apk' "`"$wt\android\gradlew.bat`" assembleRelease --console=plain -q" (Join-Path $wt 'android')
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & cmd.exe /d /c "cd /d `"$wt\android`" && gradlew.bat --stop >nul 2>&1"; & dotnet build-server shutdown *> $null
+    & cmd.exe /d /c "cd /d `"$wt\android`" && .\gradlew.bat --stop >nul 2>&1"; & dotnet build-server shutdown *> $null
     $ErrorActionPreference = $old
     $apk = Join-Path $wt 'android\app\build\outputs\apk\release\app-release.apk'
     if (-not (Test-Path $apk)) { throw "No se genero $apk" }
