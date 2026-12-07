@@ -1,4 +1,4 @@
-import { API, PANEL_HEADERS, api, applyState, bridge, buzz, curPage, D, dimmed, eInk, evSeq, fmtTime, h, en, haptic, icon, idle, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv } from '../main.js';
+import { API, PANEL_HEADERS, api, applyState, bridge, buzz, cfg, curPage, D, dimmed, eInk, evSeq, fmtTime, h, en, haptic, icon, idle, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv } from '../main.js';
 import { W } from '../registry.js';
 
 let cached = null, at = 0, epoch = 0, pending = null, cachedLevels = false, pendingLevels = false;
@@ -1170,7 +1170,7 @@ W.trackpad = {
     // sets how strong they are (or turns them off) and "Tick while scrolling" turns the scroll ticks on (off by default).
     // They go through the panel's buzz(), so night mode and the display's vibration switch silence them too. The gestures
     // vibrate only for a Mac: the agent ignores them on any other computer, where a vibration would suggest something happened.
-    const strength = o.haptics === 'off' ? 0 : ({ light: 0.6, strong: 1.8 }[o.haptics] ?? 1);
+    const strength = o.haptics === 'off' || cfg.display?.touchVibration === false ? 0 : ({ light: 0.6, strong: 1.8 }[o.haptics] ?? 1);
     const scrollTicks = o.scrollHaptics === true;
     const patterns = { click: '0,14', rightClick: '0,14,70,14', drag: '0,30', swipe: '0,20,45,20', spread: '0,45', pinch: '0,45', scroll: '0,8' };
     const feel = (kind) => {

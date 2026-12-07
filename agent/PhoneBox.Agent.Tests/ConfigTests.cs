@@ -295,9 +295,9 @@ public class ConfigTests
         // OLED rest (fork patch): off by default, with its defaults, and clamped
         Assert.False(defaults.RestEnabled || defaults.MoveEnabled || defaults.FadeEnabled || defaults.UsageEnabled);
         Assert.Equal((60, 2, 10, "black", 30, 2, 40, 8), (defaults.RestEveryMin, defaults.RestMin, defaults.RestWarnSec, defaults.RestMode, defaults.MoveEveryMin, defaults.FadeAfterH, defaults.FadeLevel, defaults.UsageLimitH));
-        var wear = Load("""{ "display": { "restEnabled": true, "restEveryMin": 1, "restMin": 999, "restWarnSec": -3, "restMode": "white", "moveEveryMin": 0, "fadeAfterH": 99, "fadeLevel": 100, "usageLimitH": 0 } }""").Display;
+        var wear = Load("""{ "display": { "restEnabled": true, "restEveryMin": 0, "restMin": 999, "restWarnSec": -3, "restMode": "white", "moveEveryMin": 0, "fadeAfterH": 99, "fadeLevel": 100, "usageLimitH": 0 } }""").Display;
         Assert.True(wear.RestEnabled);
-        Assert.Equal((10, 60, 0, "black", 5, 12, 80, 1), (wear.RestEveryMin, wear.RestMin, wear.RestWarnSec, wear.RestMode, wear.MoveEveryMin, wear.FadeAfterH, wear.FadeLevel, wear.UsageLimitH));
+        Assert.Equal((1, 60, 0, "black", 1, 12, 80, 1), (wear.RestEveryMin, wear.RestMin, wear.RestWarnSec, wear.RestMode, wear.MoveEveryMin, wear.FadeAfterH, wear.FadeLevel, wear.UsageLimitH));
         Assert.Equal("clock", Load("""{ "display": { "restMode": "clock" } }""").Display.RestMode);
     }
 
