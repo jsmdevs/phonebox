@@ -1047,6 +1047,37 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <span class="hint" style="display:block;margin-top:6px" data-i18n="s.oled.perDeviceHint">Each device can override these (Settings › Phones).</span>
       </div>
 
+      <!-- fork patch: OLED rest -->
+      <div class="card" data-status="display.restEnabled" data-area="device">
+        <h3 data-i18n="s.wear.title">OLED rest</h3>
+        <p class="hint" style="margin:0 0 12px" data-i18n="s.wear.lead">More protection for a panel that is on for hours while you use the PC. Each one has its own switch.</p>
+        <label class="check"><input type="checkbox" data-bind="display.restEnabled"> <span data-i18n="s.wear.rest">Rest the screen every so often, even while the PC is in use</span></label>
+        <div class="row" style="display:flex;flex-wrap:wrap;gap:10px 16px;margin:6px 0 4px 26px">
+          <div class="field" style="margin:0"><label data-i18n="s.wear.restEvery">Every (minutes on screen)</label><input type="number" min="10" max="480" data-bind="display.restEveryMin" data-type="int"></div>
+          <div class="field" style="margin:0"><label data-i18n="s.wear.restMin">Rest for (minutes)</label><input type="number" min="1" max="60" data-bind="display.restMin" data-type="int"></div>
+          <div class="field" style="margin:0"><label data-i18n="s.wear.restWarn">Warn before, with a countdown (seconds, 0 = no warning)</label><input type="number" min="0" max="60" data-bind="display.restWarnSec" data-type="int"></div>
+          <div class="field" style="margin:0"><label data-i18n="s.wear.restMode">While resting, show</label>
+            <select data-bind="display.restMode"><option value="black" data-i18n="s.wear.restMode.black">Pure black</option><option value="clock" data-i18n="s.wear.restMode.clock">The night clock</option></select></div>
+        </div>
+        <span class="hint" style="display:block;margin:0 0 10px 26px" data-i18n="s.wear.restHint">The page-switch countdown card warns first; "In 5 min" puts it off. A touch or a permission prompt ends the rest early.</span>
+        <label class="check"><input type="checkbox" data-bind="display.moveEnabled"> <span data-i18n="s.wear.move">Move the widgets around every so often (they swap sides)</span></label>
+        <div class="row" style="display:flex;flex-wrap:wrap;gap:10px 16px;margin:6px 0 4px 26px">
+          <div class="field" style="margin:0"><label data-i18n="s.wear.moveEvery">Every (minutes)</label><input type="number" min="5" max="240" data-bind="display.moveEveryMin" data-type="int"></div>
+        </div>
+        <span class="hint" style="display:block;margin:0 0 10px 26px" data-i18n="s.wear.moveHint">Mirrored left-right, then top-bottom, and back. While you touch the panel it waits until you are done. Upright: left-right only.</span>
+        <label class="check"><input type="checkbox" data-bind="display.fadeEnabled"> <span data-i18n="s.wear.fade">Darken the panel after hours of continuous use</span></label>
+        <div class="row" style="display:flex;flex-wrap:wrap;gap:10px 16px;margin:6px 0 4px 26px">
+          <div class="field" style="margin:0"><label data-i18n="s.wear.fadeAfter">After (hours in a row)</label><input type="number" min="1" max="12" data-bind="display.fadeAfterH" data-type="int"></div>
+          <div class="field" style="margin:0"><label data-i18n="s.wear.fadeLevel">Up to (% darker)</label><input type="number" min="10" max="80" data-bind="display.fadeLevel" data-type="int"></div>
+        </div>
+        <span class="hint" style="display:block;margin:0 0 10px 26px" data-i18n="s.wear.fadeHint">It darkens slowly over 30 minutes; widget titles and card borders fade further. 10 minutes off (night, black, the app closed) start the count again.</span>
+        <label class="check"><input type="checkbox" data-bind="display.usageEnabled"> <span data-i18n="s.wear.usage">Count the hours on screen and warn past a daily limit</span></label>
+        <div class="row" style="display:flex;flex-wrap:wrap;gap:10px 16px;margin:6px 0 4px 26px">
+          <div class="field" style="margin:0"><label data-i18n="s.wear.usageLimit">Daily limit (hours)</label><input type="number" min="1" max="24" data-bind="display.usageLimitH" data-type="int"></div>
+        </div>
+        <span class="hint" style="display:block;margin:0 0 0 26px" data-i18n="s.wear.usageHint">Counted on the phone while the pages are on screen (not at night, in black or resting). Today's hours show on the all-pages overview.</span>
+      </div>
+
       <div class="card" data-area="device">
         <h3 data-i18n="s.pageSwitch.title">Page switching</h3>
         <p class="hint" style="margin:0 0 12px" data-i18n="s.pageSwitch.lead">How rules, webhooks and the idle return change the page. Instead of jumping, the phone shows “Claude needs me — switching to AI in 3…” with Stay and Go now, then fades over. It never pulls a page away while you are using the panel, and rules that fire one after another wait their turn instead of bouncing the screen back and forth.</p>

@@ -129,6 +129,8 @@ let refreshBatteryReminder;
 // Only on the phone: kept in the WebView's storage, and a storage that can't be read means off.
 export let aodOn = !PREVIEW && store.get('aod', false) === true;
 let aodExitTimer = 0;
+let wearFlip = { x: false, y: false }; // OLED rest (fork patch): the widgets mirrored left-right / top-bottom
+let restPhase = null;             // OLED rest: null, { warn, until, total } while the card counts down, { rest, start, until } while resting
 let nightQuiet = false;           // it is on for the night or a dark room, so no sounds (the PC-idle clock keeps them)
 export let evSeq = null;          // last event seq the agent reported in a state (notifications, page switches…)
 let evReplay = false;             // the agent restarted: the next poll replays the events it kept (from 0)
@@ -2243,6 +2245,13 @@ export const isPortrait = () => window.innerHeight > window.innerWidth * 1.05;
 // Settings › Display › More rows on a tablet. Off by default, so an arranged tablet keeps its 12 × 6 pages.
 const gridOptions = () => ({ tabletRows: cfg.display?.tabletRows === true });
 
+/** A widget's grid-area, mirrored when the moving-widgets protection (display.moveEnabled) has the page flipped. */
+function wearArea(a, g) {
+  const x = wearFlip.x && g ? Math.max(0, g.cols - a.x - a.w) : a.x;
+  const y = wearFlip.y && g && !g.portrait ? Math.max(0, g.rows - a.y - a.h) : a.y;
+  return `${y + 1} / ${x + 1} / span ${a.h} / span ${a.w}`;
+}
+
 function pageLayout(page, viewport, designed) {
   if (!viewport.portrait) return {
     cols: designed.cols, rows: designed.rows,
@@ -2302,9 +2311,10 @@ export function buildLayout() {
       if (!at) continue;
       const box = h('div', `w w-${w.type}${def.bare ? ' bare' : ' card'}`);
       const appearance = PhoneBoxAppearance.resolve(cfg.display?.appearance, p.appearance, w.appearance);
-      box.style.gridArea = `${at.y + 1} / ${at.x + 1} / span ${at.h} / span ${at.w}`;
+      const gridSize = { cols: layout.cols, rows: layout.rows, portrait };
+      box.style.gridArea = wearArea(at, gridSize);
       grid.appendChild(box);
-      const ctx = { page: p, w, o: w.options || {}, box, appearance, at, reflow: () => reflowPage(pi) };
+      const ctx = { page: p, w, o: w.options || {}, box, appearance, at, grid: gridSize, reflow: () => reflowPage(pi) };
       let inst;
       try { inst = def.create(box, ctx) || {}; } catch (e) { box.replaceChildren(h('div', 'empty', `${w.type}: ${e.message}`)); inst = {}; }
       PhoneBoxAppearance.widget(box, appearance, w.appearance);
@@ -2701,7 +2711,7 @@ export function reflowPage(pi) {
       return true;
     });
   }
-  for (const m of items) { const a = area.get(m); m.ctx.box.style.gridArea = `${a.y + 1} / ${a.x + 1} / span ${a.h} / span ${a.w}`; }
+  for (const m of items) m.ctx.box.style.gridArea = wearArea(area.get(m), m.ctx.grid);
 }
 
 export function updateDots() {
@@ -2913,6 +2923,7 @@ function nextRequest() {
 /** Why a request has to wait, or '' when it may go. */
 function waitReason(req) {
   if (!$('approval').hidden) return 'after the permission prompt';
+  if (restPhase) return t('panel.restWait');
   if (req.kind === 'home') return '';
   if (pagePaused) return t('panel.pagePausedWait');
   if (sheet || !$('overview').hidden) return 'waits until you are done';
@@ -2970,7 +2981,7 @@ export function rotationDue(now = Date.now()) {
   if (navQueue.length) return null;
   if ($('approval') && !$('approval').hidden) return null;
   if (sheet || !$('overview').hidden) return null;
-  if (nightOn) return null;
+  if (nightOn || restPhase) return null;
   if (now - lastUserTouch < (d.touchGraceSec ?? 20) * 1000) return null;
   const list = rotationPages();
   if (!list) return null;
@@ -3739,8 +3750,10 @@ function reconcileUnreachableNight(now = new Date()) {
   // a running rule can hold the night screen up (its "night" action): the agent's active list carries ids only, so match them against cfg.rules
   const ruleNight = (D.state?.rules || []).some((id) => (cfg.rules || []).some((r) => r.id === id && r.then === 'night'));
   const night = isNight(now) || dark || ruleNight;
+  // the OLED rest's clock (display.restMode "clock") stays up until its time is over or a touch ends the rest
+  const restClock = restPhase?.rest === true && cfg.display?.restMode === 'clock';
   setNight(aodOn ? Date.now() > wakeUntil
-    : (night || (idleMinutes('idleClockMin') > 0 && pcIdleStage() > 0)) && Date.now() > wakeUntil && !isTouching(), aodOn || night);
+    : ((night || (idleMinutes('idleClockMin') > 0 && pcIdleStage() > 0)) && Date.now() > wakeUntil && !isTouching()) || restClock, aodOn || night);
 }
 
 const idleMinutes = (key) => Math.max(0, Math.floor(+cfg.display?.[key] || 0));
@@ -3869,7 +3882,7 @@ export function applyBurnIn() {
   const after = Math.max(0, Math.floor(+d.idleDimMin || 0)) * 60_000;
   const idleDim = after > 0 && !PREVIEW && !nightOn && $('approval').hidden
     && Date.now() - Math.max(lastTouch, lastNav, lastWake) > after;
-  const black = pcIdleStage() === 2; // over the night clock too
+  const black = pcIdleStage() === 2 || (restPhase?.rest === true && d.restMode !== 'clock'); // over the night clock too
   const dim = idleDim || black;
   if (black !== blackedOut) {
     blackedOut = black;
@@ -3886,7 +3899,172 @@ export function applyBurnIn() {
   }
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) undim(); }); // woken on plug-in, back from another app
+document.addEventListener('visibilitychange', () => { if (!document.hidden) undim(); });
+
+// ---------------------------------------------------------------- OLED rest (fork patch)
+// Four protections, each with its own switch in Settings › Display › OLED rest:
+//  - rest (display.restEnabled): after restEveryMin minutes with the pages on screen, the page-switch countdown card
+//    warns for restWarnSec seconds, then the panel rests restMin minutes, pure black or the night clock
+//    (display.restMode), with a line that says why. A touch or a permission prompt ends it early; "In 5 min" puts it off.
+//  - move (display.moveEnabled): every moveEveryMin minutes the widgets change sides: mirrored left-right, then also
+//    top-bottom, then top-bottom only, then back (upright: left-right only).
+//  - fade (display.fadeEnabled): after fadeAfterH hours of continuous use the panel darkens over 30 minutes by up to
+//    fadeLevel %, and the widget titles and card borders fade further. 10 minutes off (night, black, app closed) start over.
+//  - usage (display.usageEnabled): the hours with the pages on screen, per day, kept on the phone; past usageLimitH a card
+//    says so once a day. The overview shows today's hours.
+// Time counts only while the pages are on screen: not at night, under the black layer, while resting or hidden.
+const WEAR_BREAK_MS = 10 * 60_000;
+const WEAR_RAMP_MS = 30 * 60_000;
+const WEAR_SNOOZE_MS = 5 * 60_000;
+const WEAR_FLIPS = [[false, false], [true, false], [true, true], [false, true]];
+const wearNum = (v, def, min, max) => { const n = v == null || v === '' ? NaN : Math.floor(+v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
+const wearDay = (ms) => { const x = new Date(ms); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
+const wearSaved = (!PREVIEW && store.get('wear', null)) || {};
+const wear = { day: wearSaved.day || '', usedMs: +wearSaved.usedMs || 0, warnedDay: wearSaved.warnedDay || '', contMs: 0, sinceRestMs: 0, offMs: 0 };
+// a reload (new settings, an update) shorter than a break keeps the continuous time
+if (Date.now() - (+wearSaved.at || 0) < WEAR_BREAK_MS) { wear.contMs = +wearSaved.contMs || 0; wear.sinceRestMs = +wearSaved.sinceRestMs || 0; }
+let wearLast = 0, wearSavedAt = 0, wearFade = -1, restSnoozeUntil = 0, wearCard = null, wearCardTimer = 0;
+
+/** "2 h 05 min" / "45 min" */
+export function wearDuration(ms) {
+  const m = Math.floor(Math.max(0, ms) / 60_000);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`;
+}
+const wearScreenOn = () => !PREVIEW && !document.hidden && !nightOn && !blackedOut;
+const wearSave = (now) => { wearSavedAt = now; store.set('wear', { ...wear, at: now }); };
+
+function hideWearCard() {
+  clearTimeout(wearCardTimer);
+  wearCard = null;
+  $('restCard').classList.remove('on');
+}
+/** The page-switch countdown card, for the rest warning (a ring that runs out) or the daily limit (a full ring). */
+function showWearCard(kind, { name, line, detail, num, seconds, later, go, onLater, onGo }) {
+  const card = $('restCard'), ring = $('rsRing');
+  wearCard = kind;
+  $('rsName').textContent = name;
+  $('rsLine').textContent = line;
+  $('rsDetail').textContent = detail || '';
+  $('rsNum').textContent = num;
+  ring.style.animation = 'none';
+  void ring.getBoundingClientRect();
+  ring.style.animation = seconds ? `nav-ring ${seconds}s linear forwards` : '';
+  $('rsLater').hidden = !later;
+  $('rsLater').textContent = later || '';
+  $('rsGo').textContent = go;
+  $('rsLater').onclick = () => { haptic(); onLater?.(); };
+  $('rsGo').onclick = () => { haptic(); onGo?.(); };
+  card.classList.add('on');
+}
+
+function startRestWarn(now, seconds) {
+  restPhase = { warn: true, until: now + seconds * 1000, total: seconds };
+  buzz('0,40');
+  const len = wearNum(cfg.display?.restMin, 2, 1, 60);
+  showWearCard('warn', {
+    name: t('panel.restTitle'), line: t('panel.restSoon', { min: len }), detail: t('panel.restWhy'),
+    num: seconds, seconds, later: t('panel.restLater'), go: t('panel.restNow'),
+    onLater: () => { restPhase = null; restSnoozeUntil = Date.now() + WEAR_SNOOZE_MS; hideWearCard(); pump(); },
+    onGo: () => startRest(Date.now()),
+  });
+}
+function startRest(now) {
+  const len = wearNum(cfg.display?.restMin, 2, 1, 60) * 60_000;
+  hideWearCard();
+  restPhase = { rest: true, start: now, until: now + len };
+  wear.sinceRestMs = 0;
+  renderRestMsg(now);
+  $('restMsg').hidden = false;
+  applyBurnIn(); // the black layer at once, not on the next tick
+}
+function endRest() {
+  if (restPhase?.warn) hideWearCard();
+  restPhase = null;
+  $('restMsg').hidden = true;
+  pump();
+}
+function renderRestMsg(now) {
+  const left = Math.max(0, Math.ceil((restPhase.until - now) / 1000));
+  $('rmLine').textContent = t('panel.restOn', { left: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` });
+  // the line itself moves a little every minute, like the night clock
+  const [x, y] = NIGHT_SHIFT[Math.floor(now / 60_000) % NIGHT_SHIFT.length];
+  const st = $('restMsg').style;
+  st.setProperty('--rest-x', `${x}vmin`);
+  st.setProperty('--rest-y', `${y}vmin`);
+}
+
+function applyWear(now = Date.now()) {
+  if (PREVIEW) return;
+  const d = cfg.display || {};
+  const dt = wearLast ? Math.min(5000, Math.max(0, now - wearLast)) : 0;
+  wearLast = now;
+  const day = wearDay(now);
+  if (wear.day !== day) { wear.day = day; wear.usedMs = 0; }
+  const restLen = wearNum(d.restMin, 2, 1, 60) * 60_000;
+  if (wearScreenOn()) {
+    wear.usedMs += dt; wear.contMs += dt; wear.sinceRestMs += dt; wear.offMs = 0;
+  } else {
+    wear.offMs += dt;
+    if (wear.offMs >= WEAR_BREAK_MS) wear.contMs = 0;
+    if (wear.offMs >= restLen) wear.sinceRestMs = 0; // the panel was off as long as a rest: that was the rest
+  }
+
+  // 1. the hourly rest
+  const prompt = !$('approval').hidden;
+  if (d.restEnabled !== true) { if (restPhase) endRest(); }
+  else if (restPhase?.rest) {
+    if (now >= restPhase.until || lastUserTouch > restPhase.start || prompt) endRest();
+    else renderRestMsg(now);
+  } else if (restPhase?.warn) {
+    if (prompt || !wearScreenOn()) endRest(); // a prompt came, or the panel went dark on its own
+    else if (now >= restPhase.until) startRest(now);
+    else $('rsNum').textContent = Math.max(1, Math.ceil((restPhase.until - now) / 1000));
+  } else if (wearScreenOn() && !prompt && !sheet && $('overview').hidden && now >= restSnoozeUntil
+    && wear.sinceRestMs >= wearNum(d.restEveryMin, 60, 10, 480) * 60_000) {
+    const warn = wearNum(d.restWarnSec, 10, 0, 60);
+    if (warn > 0) startRestWarn(now, warn); else startRest(now);
+  }
+
+  // 2. the widgets change sides; while you use the panel it waits until you are done
+  const moving = d.moveEnabled === true;
+  const [fx, fy] = moving ? WEAR_FLIPS[Math.floor(now / (wearNum(d.moveEveryMin, 30, 5, 240) * 60_000)) % WEAR_FLIPS.length] : [false, false];
+  const busy = now - lastUserTouch < (dsp().touchGraceSec ?? 20) * 1000 || sheet || !$('overview').hidden || prompt;
+  if ((fx !== wearFlip.x || fy !== wearFlip.y) && !(moving && busy) && !pager.classList.contains('wear-move')) {
+    wearFlip = { x: fx, y: fy };
+    const shown = wearScreenOn();
+    const redo = () => { [...new Set(mounted.map((m) => m.pi))].forEach(reflowPage); pager.classList.remove('wear-move'); };
+    if (shown) { pager.classList.add('wear-move'); setTimeout(redo, 340); } else redo();
+  }
+
+  // 3. darker after hours of continuous use
+  const level = d.fadeEnabled === true
+    ? Math.min(1, Math.max(0, (wear.contMs - wearNum(d.fadeAfterH, 2, 1, 12) * 3_600_000) / WEAR_RAMP_MS)) * wearNum(d.fadeLevel, 40, 10, 80) / 100
+    : 0;
+  if (Math.abs(level - wearFade) >= 0.005 || (level === 0) !== (wearFade === 0)) {
+    wearFade = level;
+    const root = document.documentElement.style;
+    root.setProperty('--wear-dim', level.toFixed(3));
+    root.setProperty('--wear-static', Math.min(0.6, level * 1.5).toFixed(3));
+    document.body.classList.toggle('wear-fade', level > 0);
+  }
+
+  // 4. hours on screen today, and the daily limit
+  const counting = d.usageEnabled === true;
+  const ov = $('ovWear');
+  ov.hidden = !counting;
+  if (counting && !$('overview').hidden) ov.textContent = t('panel.usageToday', { time: wearDuration(wear.usedMs) });
+  const limitH = wearNum(d.usageLimitH, 8, 1, 24);
+  if (counting && wear.warnedDay !== day && wear.usedMs >= limitH * 3_600_000 && !restPhase && !prompt && wearScreenOn() && !wearCard) {
+    wear.warnedDay = day;
+    wearSave(now);
+    showWearCard('usage', {
+      name: t('panel.usageTitle'), line: t('panel.usageLine', { time: wearDuration(wear.usedMs), limit: limitH }),
+      detail: t('panel.usageHint'), num: `${limitH}h`, go: t('panel.usageOk'), onGo: hideWearCard,
+    });
+    wearCardTimer = setTimeout(() => { if (wearCard === 'usage') hideWearCard(); }, 60_000);
+  }
+  if (now - wearSavedAt >= 30_000) wearSave(now);
+} // woken on plug-in, back from another app
 
 export function tick() {
   if (lastHour12 !== null && hour12() !== lastHour12) { buildLayout(); renderRulesBtn(); }
@@ -3898,6 +4076,7 @@ export function tick() {
   const touching = isTouching(nowMs);
   if (touching) { lastTouch = lastUserTouch = nowMs; extendWake(nowMs); }
   if (darkSince && !touching && nowMs - Math.max(darkSince, lastUserTouch) > 30_000) darkRoom = true;
+  applyWear(nowMs);
   reconcileUnreachableNight(now);
   renderTorch();
   if (!PREVIEW && idleDue() && !navQueue.some((r) => r.kind === 'home')) {
