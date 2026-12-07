@@ -100,7 +100,7 @@ export const FALLBACK_PAGES = [{
 export const DEFAULT_CFG = {
   weather: { city: 'Tallinn', lat: 59.437, lon: 24.745, unit: 'celsius', model: '' },
   night: { enabled: true, start: '00:30', end: '07:30', brightness: 0.02 },
-  display: { showSeconds: true, idleReturnSec: 90, vibrate: true, finishToast: true, finishToastSec: 3, finishSound: false, approvalSound: false, notifySound: false, finishTone: 'rising', approvalTone: 'beeps', notifyTone: 'beeps', finishSoundVolume: 70, volumeKeys: true, nightWhenUnreachable: false, unreachableNightDelayMin: 5, controlsSide: 'none', pageBar: 'dots', pageBarSide: 'bottom' },
+  display: { showSeconds: true, idleReturnSec: 90, vibrate: true, touchVibration: true, finishToast: true, finishToastSec: 3, finishSound: false, approvalSound: false, notifySound: false, finishTone: 'rising', approvalTone: 'beeps', notifyTone: 'beeps', finishSoundVolume: 70, volumeKeys: true, nightWhenUnreachable: false, unreachableNightDelayMin: 5, controlsSide: 'none', pageBar: 'dots', pageBarSide: 'bottom' },
   opencode: { alwaysCountdownSec: 10 },
   workBuddy: { alwaysCountdownSec: 10 },
   pages: FALLBACK_PAGES,
@@ -208,7 +208,8 @@ export async function api(path, method = 'GET', timeout = 2500) {
   } finally { clearTimeout(t); }
 }
 
-export const haptic = () => { try { bridge && bridge.haptic(); } catch (_) {} };
+// display.touchVibration false (fork patch): no vibration at all from touching the panel (taps, the Trackpad)
+export const haptic = () => { try { if (bridge && cfg.display?.touchVibration !== false) bridge.haptic(); } catch (_) {} };
 export const buzz = (p) => { try { if (bridge && !nightQuiet && cfg.display?.vibrate !== false) bridge.buzz(p); } catch (_) {} };
 // One AudioContext for the whole panel: Chrome limits how many can be open, so a new one per chime would run out.
 // It is suspended a second after the last tone, so a panel that runs all day doesn't keep an audio output open.
@@ -4020,14 +4021,14 @@ function applyWear(now = Date.now()) {
     else if (now >= restPhase.until) startRest(now);
     else $('rsNum').textContent = Math.max(1, Math.ceil((restPhase.until - now) / 1000));
   } else if (wearScreenOn() && !prompt && !sheet && $('overview').hidden && now >= restSnoozeUntil
-    && wear.sinceRestMs >= wearNum(d.restEveryMin, 60, 10, 480) * 60_000) {
+    && wear.sinceRestMs >= wearNum(d.restEveryMin, 60, 1, 480) * 60_000) {
     const warn = wearNum(d.restWarnSec, 10, 0, 60);
     if (warn > 0) startRestWarn(now, warn); else startRest(now);
   }
 
   // 2. the widgets change sides; while you use the panel it waits until you are done
   const moving = d.moveEnabled === true;
-  const [fx, fy] = moving ? WEAR_FLIPS[Math.floor(now / (wearNum(d.moveEveryMin, 30, 5, 240) * 60_000)) % WEAR_FLIPS.length] : [false, false];
+  const [fx, fy] = moving ? WEAR_FLIPS[Math.floor(now / (wearNum(d.moveEveryMin, 30, 1, 240) * 60_000)) % WEAR_FLIPS.length] : [false, false];
   const busy = now - lastUserTouch < (dsp().touchGraceSec ?? 20) * 1000 || sheet || !$('overview').hidden || prompt;
   if ((fx !== wearFlip.x || fy !== wearFlip.y) && !(moving && busy) && !pager.classList.contains('wear-move')) {
     wearFlip = { x: fx, y: fy };
