@@ -1,4 +1,4 @@
-import { API, PREVIEW, PANEL_HEADERS, api, applyState, bridge, buzz, curPage, D, dimmed, eInk, emojiIcon, evSeq, fmtTime, h, en, haptic, icon, idle, invalidatePhoneAudio, online, phoneAudio, phoneVolume, loadPanelPicture, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv, clockNow } from '../main.js';
+import { API, PREVIEW, PANEL_HEADERS, api, applyState, bridge, buzz, cfg, curPage, D, dimmed, eInk, emojiIcon, evSeq, fmtTime, h, en, haptic, icon, idle, invalidatePhoneAudio, online, phoneAudio, phoneVolume, loadPanelPicture, nightOn, pages, toast, store, scrollBehavior, t, tp, tpv, clockNow } from '../main.js';
 import { W } from '../registry.js';
 import { wholeTitle } from './helpers.js';
 import { trackpadLink } from './trackpad-link.js';
@@ -1720,7 +1720,7 @@ W.trackpad = {
     // They go through the panel's buzz(), so night mode and the display's vibration switch silence them too. The gestures
     // vibrate only where the agent says they do something (a Mac, or Linux with /dev/uinput); elsewhere it ignores them, and a
     // vibration would suggest something happened. An agent from before it said so sends no `gestures`: then only a Mac.
-    const strength = o.haptics === 'off' ? 0 : ({ light: 0.6, strong: 1.8 }[o.haptics] ?? 1);
+    const strength = o.haptics === 'off' || cfg.display?.touchVibration === false ? 0 : ({ light: 0.6, strong: 1.8 }[o.haptics] ?? 1);
     const scrollTicks = o.scrollHaptics === true;
     const patterns = { click: '0,14', rightClick: '0,14,70,14', drag: '0,30', swipe: '0,20,45,20', spread: '0,45', pinch: '0,45', scroll: '0,8' };
     const feel = (kind) => {
