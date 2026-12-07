@@ -345,7 +345,7 @@ body.night.shifted #wake { right: calc(var(--pad-r) + 4vmin); transform: transla
 .ico.m { margin-right: .35em; }
 
 /* ---------- calm page switching ---------- */
-#navCard {
+#navCard, #restCard {
   position: fixed; z-index: 18; left: 50%; bottom: 22px; transform: translate(-50%, 30px);
   display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(760px, 94vw);
   padding: 12px 14px 12px 12px; border-radius: 18px;
@@ -353,11 +353,11 @@ body.night.shifted #wake { right: calc(var(--pad-r) + 4vmin); transform: transla
   box-shadow: 0 12px 40px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .4);
   opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s;
 }
-#navCard.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#navCard.on, #restCard.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .nv-ring { position: relative; width: 52px; height: 52px; flex: 0 0 auto; display: grid; place-items: center; }
 .nv-ring svg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; transform: rotate(-90deg); }
 .nv-ring circle { fill: none; stroke: rgba(255, 255, 255, .1); stroke-width: 3.5; }
-.nv-ring #nvRing { stroke: rgb(var(--ambient)); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0; }
+.nv-ring :is(#nvRing, .nv-prog) { stroke: rgb(var(--ambient)); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0; }
 .nv-ring b { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 @keyframes nav-ring { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 100; } }
 .nv-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -379,7 +379,7 @@ body.night.shifted #wake { right: calc(var(--pad-r) + 4vmin); transform: transla
 #navChip b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #navChip small { color: var(--muted); white-space: nowrap; }
 #ncX { padding: 5px 12px 5px 6px !important; color: var(--muted); }
-body.night #navCard, body.night #navChip { display: none; }
+body.night #navCard, body.night #navChip, body.night #restCard { display: none; }
 
 .toast {
   position: fixed; z-index: 20; left: 50%; bottom: 24px; transform: translate(-50%, 20px);
@@ -2666,7 +2666,7 @@ body[data-theme="white"] {
   color-scheme: light;
 }
 body[data-theme="white"] :is(#dots.pagebar, #dots.paused, #overview, .ov-tile, #ptitle, #wake .note,
-  #navCard, #navChip, .toast, .p-sheet, .ap-card, .session-panel, .session-panel-head, .ap-detail, .ap-custom input) {
+  #navCard, #restCard, #navChip, .toast, .p-sheet, .ap-card, .session-panel, .session-panel-head, .ap-detail, .ap-custom input) {
   background: var(--bg);
 }
 body[data-theme="white"] #dots i,
@@ -2839,3 +2839,20 @@ body.e-ink :is(.w-onair.on .oa-sign, .dc-mic.on) {
 .cb-row:focus-visible { outline: 2px solid var(--accent, #4c8dff); outline-offset: 1px; }
 .cb-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .cb-row small { color: var(--muted); font-size: 10px; white-space: nowrap; }
+
+/* ---------- OLED rest (fork patch): hourly rest, moving widgets, fade with use, daily hours ---------- */
+#restCard { z-index: 19; }
+#restMsg { position: fixed; z-index: 86; left: 50%; bottom: 9vh; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  max-width: 86vw; text-align: center; color: #5a5a5a; pointer-events: none; transform: translate(calc(-50% + var(--rest-x, 0vmin)), var(--rest-y, 0vmin)); transition: transform 3s ease; }
+#restMsg[hidden] { display: none; }
+#restMsg:not([hidden]) { animation: rest-msg-in 1.5s ease; } /* with the black layer, not before it */
+@keyframes rest-msg-in { from { opacity: 0; } to { opacity: 1; } }
+#restMsg b { font-size: 14px; font-weight: 500; }
+#restMsg small { font-size: 12px; opacity: .75; }
+#wearDim { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 84; background: #000; opacity: var(--wear-dim, 0); pointer-events: none; transition: opacity 5s linear; }
+body.night #wearDim { opacity: 0; }
+body.wear-fade .w-title { opacity: calc(1 - var(--wear-static, 0)); }
+body.wear-fade .card { border-color: color-mix(in srgb, var(--line) calc(100% - var(--wear-static, 0) * 100%), transparent); }
+#pager.wear-move { opacity: 0; }
+.ov-wear { color: var(--muted); font-size: 12.5px; margin-left: 8px; }
+.ov-wear[hidden] { display: none; }
