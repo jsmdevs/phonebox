@@ -20,7 +20,7 @@
 <div id="pagePauseOverlay" aria-hidden="true"></div>
 
 <div id="overview" hidden>
-  <div class="ov-head"><span data-i18n="panel.allPages">All pages</span> <small data-i18n="panel.overviewHint">tap one to jump · volume keys flip pages · long-press a page to come back here</small><span id="ovPcs"></span><button class="ov-pc" id="ovRules" hidden></button><button class="ov-pc" id="ovAod" hidden></button><button class="ov-pc" id="ovBridge" hidden></button><button class="ov-pc" id="ovConn" hidden></button></div>
+  <div class="ov-head"><span data-i18n="panel.allPages">All pages</span> <small data-i18n="panel.overviewHint">tap one to jump · volume keys flip pages · long-press a page to come back here</small><span id="ovPcs"></span><span class="ov-wear" id="ovWear" hidden></span><button class="ov-pc" id="ovRules" hidden></button><button class="ov-pc" id="ovAod" hidden></button><button class="ov-pc" id="ovBridge" hidden></button><button class="ov-pc" id="ovConn" hidden></button></div>
   <div id="ovGrid"></div>
 </div>
 
@@ -66,6 +66,15 @@
   <button class="nv-btn" id="nvStay" data-i18n="panel.stay">Stay</button>
   <button class="nv-btn go" id="nvGo" data-i18n="panel.goNow">Go now</button>
 </div>
+<!-- OLED rest (fork patch): the same countdown card before the hourly rest, and the daily-limit note -->
+<div id="restCard" role="status">
+  <div class="nv-ring"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="19"/><circle id="rsRing" class="nv-prog" cx="22" cy="22" r="19" pathLength="100"/></svg><b id="rsNum">10</b></div>
+  <div class="nv-text"><b id="rsName"></b><span id="rsLine"></span><small id="rsDetail"></small></div>
+  <button class="nv-btn" id="rsLater" data-i18n="panel.restLater">In 5 min</button>
+  <button class="nv-btn go" id="rsGo" data-i18n="panel.restNow">Rest now</button>
+</div>
+<div id="restMsg" hidden><b id="rmLine"></b><small id="rmHint" data-i18n="panel.restTouch">Touch the screen to come back now</small></div>
+<div id="wearDim" aria-hidden="true"></div>
 <div id="navChip"><button id="ncGo"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg><b id="ncText"></b><small id="ncWhy"></small></button><button id="ncX" data-i18n-aria="panel.dismiss" aria-label="Dismiss"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
 
 <div class="toast" id="toast"></div>
