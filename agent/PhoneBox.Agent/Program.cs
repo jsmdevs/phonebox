@@ -436,7 +436,9 @@ app.MapGet("/api/update/changelog", async (UpdateService upd, HttpRequest req, C
     await upd.ChangelogAsync(!RequestGate.IsIosApp(req.Headers), ct) is { } changelog
         ? Results.Json(changelog)
         : Results.Json(new { error = "Could not read the release notes from GitHub." }, statusCode: StatusCodes.Status502BadGateway));
-app.MapPost("/api/update/apply", (UpdateService upd) => { _ = Task.Run(() => upd.ApplyAsync()); return Results.Accepted(); });
+// Fork patch: an upstream release would replace this build and drop the fork's own patches. Updates come from the daily
+// "PhoneBox - actualizar fork" task (tools/fork-autoupdate.ps1), which rebases the patches first; this route installs nothing.
+app.MapPost("/api/update/apply", () => Results.Json(new { error = "Esta versión tiene tus parches: se actualiza sola con la tarea \"PhoneBox - actualizar fork\"." }, statusCode: StatusCodes.Status409Conflict));
 // The phone app updating itself over the paired link (#1274); see UpdateService.PhoneApkResult.
 app.MapGet("/api/app/apk", (HttpRequest req, UpdateService upd) => UpdateService.PhoneApkResult(req, upd));
 
