@@ -717,7 +717,7 @@
       'panel.pcp.slowOff': 'The PC has not turned off after 3 minutes',
       'panel.pcp.slowOn': 'The PC has not turned on after 3 minutes',
       'panel.pcp.hides': 'Hides in {s} s',
-      'panel.pcp.waitWindows': 'Waiting for the system to connect… {time}',
+      'panel.pcp.waitSystem': 'Waiting for the system to connect',
       'panel.pcp.noConn': 'No connection with the system was established',
       'panel.pcp.noConnHint': 'The screen goes black to rest. It comes back if the system connects.',
       'panel.pcp.connected': 'System connected',

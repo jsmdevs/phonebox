@@ -160,7 +160,9 @@ function powerControl(box, big) {
   btn.type = 'button';
   btn.innerHTML = ringHtml + `<span class="pcp-icon"></span>`;
   const state = h('div', 'pcp-state'), sub = h('div', 'pcp-sub'), hint = h('div', 'pcp-hint');
-  const txt = h('div', 'pcp-txt', state, sub, hint);
+  // waiting for the system: a thin bar fills over the 3 minutes it waits
+  const bar = h('div', 'pcp-bar', h('i'));
+  const txt = h('div', 'pcp-txt', state, sub, hint, bar);
   box.append(btn, txt);
   const arc = btn.querySelector('.pcp-arc'), hold = btn.querySelector('.pcp-hold'), icon = btn.querySelector('.pcp-icon');
   let s = { k: 'checking' }, holding = 0, holdTimer = 0, shown = '';
@@ -204,7 +206,7 @@ function powerControl(box, big) {
     const lines = (() => {
       switch (k) {
         case 'on': return [t('panel.pcp.on'), Number.isFinite(s.upSec) ? t('panel.pcp.upFor', { dur: upText(s.upSec) }) : '', t('panel.pcp.holdOff')];
-        case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitWindows', { time: clock(Date.now() - s.since) }), ''];
+        case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitSystem'), clock(Date.now() - s.since)];
         case 'noconn': return [t('panel.pcp.on'), t('panel.pcp.noConn'), t('panel.pcp.noConnHint')];
         case 'off': return [t('panel.pcp.off'), s.since ? t('panel.pcp.offSince', { time: timeOf(s.since) }) : '', t('panel.pcp.holdOn')];
         case 'hold': return [t(s.k === 'on' ? 'panel.pcp.confirmOff' : 'panel.pcp.confirmOn'), t('panel.pcp.keepHolding'), t('panel.pcp.release')];
@@ -223,6 +225,8 @@ function powerControl(box, big) {
     box.dataset.pcp = k;
     state.textContent = lines[0]; sub.textContent = lines[1]; hint.textContent = lines[2];
     hint.hidden = !lines[2];
+    bar.hidden = k !== 'booting';
+    if (k === 'booting') bar.firstChild.style.width = `${Math.min(100, (100 * (Date.now() - s.since)) / BOOT_LIMIT_MS)}%`;
     icon.innerHTML = k === 'nc' ? CLOUD_OFF : POWER;
     // the arc: full when on, a quarter that turns while switching, none when off
     arc.style.strokeDashoffset = String(k === 'on' || k === 'noconn' ? 0 : k === 'stopping' || k === 'starting' || k === 'booting' ? C * 0.72 : C);
