@@ -45,6 +45,10 @@ $Package = 'net.oxog.phonebox.deskpanel'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $LogFile = Join-Path $LogDir "$stamp.log"
+# el boton "Actualizar" de Configuracion deja este archivo antes de lanzar la tarea: avisa tambien si no hay nada nuevo
+$ManualFlag = Join-Path $WorkRoot 'manual-request'
+$Manual = $false
+if (-not $Register -and (Test-Path $ManualFlag)) { $Manual = $true; Remove-Item $ManualFlag -Force -ErrorAction SilentlyContinue }
 
 # ------------------------------------------------------------------ registro de la tarea
 if ($Register) {
@@ -52,13 +56,16 @@ if ($Register) {
     if ($PSCommandPath -ne $dest) { Copy-Item -LiteralPath $PSCommandPath -Destination $dest -Force }
     $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dest`""
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg -WorkingDirectory $WorkRoot
-    $trigger = New-ScheduledTaskTrigger -Daily -At $At
+    # todos los dias a la hora $At y cada vez que inicias sesion (3 minutos despues, para que haya red y ADB)
+    $logon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $logon.Delay = 'PT3M'
+    $trigger = @((New-ScheduledTaskTrigger -Daily -At $At), $logon)
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
     $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Rebasea los parches propios de PhoneBox sobre cada version nueva de ersinkoc/phonebox, compila, instala y sube al fork.' -Force | Out-Null
-    Write-Host "Tarea '$TaskName' registrada: todos los dias a las $At (o al prender la PC si estaba apagada). Script: $dest"
+    Write-Host "Tarea '$TaskName' registrada: todos los dias a las $At (o al prender la PC si estaba apagada) y al iniciar sesion. Script: $dest"
     return
 }
 
@@ -137,7 +144,11 @@ function Push-Fork([string]$newTip, [string]$originOld) {
 
 # ------------------------------------------------------------------ una sola corrida a la vez
 $mutex = New-Object Threading.Mutex($false, 'Local\PhoneBoxForkAutoUpdate')
-if (-not $mutex.WaitOne(0)) { Write-Host 'Ya hay otra actualizacion corriendo.'; return }
+if (-not $mutex.WaitOne(0)) {
+    Write-Host 'Ya hay otra actualizacion corriendo.'
+    if ($Manual) { Notify 'PhoneBox: ya se esta actualizando' 'Hay una actualizacion en curso; te aviso cuando termine.' }
+    return
+}
 Start-Transcript -LiteralPath $LogFile | Out-Null
 $wt = $null; $exit = 0
 try {
@@ -152,7 +163,11 @@ try {
 
     Log '==> git fetch upstream / origin'
     G fetch upstream --tags --prune --quiet | Out-Null
-    if ($script:rc) { Log 'Sin conexion con GitHub (fetch upstream fallo): se reintenta en la proxima corrida.'; return }
+    if ($script:rc) {
+        Log 'Sin conexion con GitHub (fetch upstream fallo): se reintenta en la proxima corrida.'
+        if ($Manual) { Notify 'PhoneBox: sin conexion' 'No pude llegar a GitHub para buscar versiones nuevas. Proba de nuevo en un rato.' }
+        return
+    }
     G fetch origin --prune --quiet | Out-Null
 
     # ultima version publicada en upstream (vX.Y.Z en upstream/main, sin pre-releases)
@@ -163,8 +178,14 @@ try {
     Log "Ultima version de upstream: $tag; tus parches estan sobre: $current"
 
     $null = GitQ merge-base --is-ancestor $tag $oldTip
-    if ($script:rc -eq 0) {
+    $upToDate = $script:rc -eq 0
+    # con el boton: tambien instala parches nuevos de la rama que todavia no estan instalados
+    $st0 = Load-State
+    $pendingPatches = $Manual -and $upToDate -and $st0.installedTip -and $st0.installedTip -ne $oldTip
+    if ($pendingPatches) { Log "Sin version nueva de upstream, pero $StackBranch tiene parches sin instalar: se instalan." }
+    if ($upToDate -and -not $pendingPatches) {
         Log 'Sin version nueva: no se toca nada.'
+        if ($Manual) { Notify 'PhoneBox: ya esta al dia' "Tenes la ultima version ($tag) con tus parches." }
         # una subida que quedo pendiente en una corrida anterior
         $st = Load-State
         if (-not $Check -and -not $Rehearse -and -not $NoPush -and $st.pushPending -and $st.newTip -eq $oldTip) {
@@ -287,16 +308,17 @@ try {
     Log "==> Rama $StackBranch -> $newTip"
     if ($headBranch -eq $StackBranch) { GitOk reset --keep $newTip | Out-Null } else { GitOk branch -f $StackBranch $newTip | Out-Null }
     if ($headBranch -ne 'main') { G branch -f main upstream/main | Out-Null }
-    $st = Load-State
     $originOld = GitQ rev-parse --verify -q "refs/remotes/origin/$StackBranch"
+    $problems = @()
     if ($NoPush) { Log 'Modo -NoPush: no se sube nada al fork.' }
     else {
         Log '==> Subiendo al fork (main, tags y rama de parches con --force-with-lease)'
-        $problems = Push-Fork $newTip $originOld
-        $st = [pscustomobject]@{ lastTag = $tag; newTip = $newTip; originOld = $originOld; pushPending = [bool]$problems; at = (Get-Date).ToString('s') }
-        Save-State $st
+        $problems = @(Push-Fork $newTip $originOld)
         if ($problems) { Log "No se pudo subir: $($problems -join ', '). Se reintenta en la proxima corrida." }
     }
+    $st = [pscustomobject]@{ lastTag = $tag; newTip = $newTip; installedTip = $newTip; originOld = $originOld
+        pushPending = [bool]$problems; at = (Get-Date).ToString('s') }
+    Save-State $st
 
     # el script se actualiza con la version que trae la rama de parches
     $self = Join-Path $wt 'tools\fork-autoupdate.ps1'
