@@ -299,6 +299,12 @@ public class ConfigTests
         Assert.True(wear.RestEnabled);
         Assert.Equal((1, 60, 0, "black", 1, 12, 80, 1), (wear.RestEveryMin, wear.RestMin, wear.RestWarnSec, wear.RestMode, wear.MoveEveryMin, wear.FadeAfterH, wear.FadeLevel, wear.UsageLimitH));
         Assert.Equal("clock", Load("""{ "display": { "restMode": "clock" } }""").Display.RestMode);
+        // PC power (fork patch): the PC-off screen on by default, no card until one is chosen; blanks mean none
+        Assert.True(Load("{}").PcPower.Overlay);
+        Assert.Null(Load("{}").PcPower.Switch);
+        Assert.Null(Load("""{ "pcPower": { "switch": "  " } }""").PcPower.Switch);
+        Assert.Equal("abc/switch_1", Load("""{ "pcPower": { "switch": " abc/switch_1 ", "overlay": false } }""").PcPower.Switch);
+        Assert.False(Load("""{ "pcPower": { "overlay": false } }""").PcPower.Overlay);
     }
 
     [Fact]
@@ -965,6 +971,7 @@ public class LanTests
     [InlineData("/api/obs-test", false)]
     [InlineData("/api/ha/test", false)]
     [InlineData("/api/tuya/devices", false)]
+    [InlineData("/api/pcpower/link", true)]
     [InlineData("/api/phones", false)]
     [InlineData("/api/rules/test", false)]
     [InlineData("/panel/main.js", false)]
