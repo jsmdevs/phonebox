@@ -36,6 +36,8 @@ let lastGood = null; // { on, at } kept for "Last known: ..."
 let offSince = 0, loaded = false;
 function load() { if (loaded) return; loaded = true; lastGood = store.get('pcp-last', null); offSince = +store.get('pcp-off-since', 0) || 0; }
 let pending = null; // { action, at }
+let askNow = false; // ask in the background at the next tick, still showing the last state
+let touchOpened = false; // the PC-off screen was opened by a touch (not by a PC that started)
 let onSince = 0, booted = false; // when the card was first seen on with Windows not connected yet
 let asking = 0, askId = 0, askedAt = 0;
 const users = new Set(); // render functions of the widgets and the PC-off screen
@@ -69,7 +71,7 @@ let wasUp = false, downAt = 0;
 function agentUp() {
   const up = online === true;
   if (up) wasUp = true;
-  else if (wasUp) { wasUp = false; downAt = Date.now(); card = { ...card, at: 0 }; }
+  else if (wasUp) { wasUp = false; downAt = Date.now(); askNow = true; }
   return up;
 }
 
@@ -96,11 +98,18 @@ export function pcPowerState() {
     if (offSince) { offSince = 0; store.set('pcp-off-since', 0); }
     return { k: 'on', upSec: D.state?.pc?.uptimeSec };
   }
-  if (!card.at) return { k: 'checking' };
+  // nothing asked yet since the app started: the last state it knew, while the first answer comes
+  if (!card.at) { if (!lastGood) return { k: 'checking' }; return lastGood.on ? { k: 'noconn', since: lastGood.at } : { k: 'off', since: offSince }; }
   if (!card.ok) return { k: 'nc', offline: card.online === false };
   // the card says on but Windows has not connected yet: started here, with the PC's own button or from Smart Life
   // up to BOOT_LIMIT_MS waiting for the system; after that it says no connection came (and the black screen rests)
-  if (card.on) { const since = onSince || card.at; return Date.now() - since < BOOT_LIMIT_MS ? { k: 'booting', since } : { k: 'noconn', since }; }
+  if (card.on) {
+    const since = onSince || card.at;
+    // a touch on the black screen that finds the PC on but not connected: straight to the notice (and back to black)
+    // (that start counts as given up: it does not come back as "waiting" once the screen is black again)
+    if (touchOpened && overlayShown()) { if (Date.now() - since < BOOT_LIMIT_MS) onSince = Date.now() - BOOT_LIMIT_MS; return { k: 'noconn', since }; }
+    return Date.now() - since < BOOT_LIMIT_MS ? { k: 'booting', since } : { k: 'noconn', since };
+  }
   return { k: 'off', since: offSince && downAt ? Math.min(offSince, downAt) : offSince || downAt };
 }
 
@@ -113,7 +122,7 @@ function schedule() {
     // (an answer of 0 means "ask now": the PC just disconnected, or the PC-off screen opened)
     const watch = cfg.pcPower?.watch !== false;
     const every = pending ? POLL_SWITCHING_MS : agentUp() ? (watch ? POLL_AGENT_MS : Infinity) : watch ? POLL_IDLE_MS : Infinity;
-    if (!card.at || Date.now() - card.at >= every) ask();
+    if (askNow || !card.at || Date.now() - card.at >= every) { askNow = false; ask(); }
     render();
   }, 1000);
   if (!card.at || Date.now() - card.at > POLL_SWITCHING_MS) ask();
@@ -134,7 +143,7 @@ async function send(action) {
   });
   try { bridge.pcPowerAsk(id, action); } catch (_) { window.onPcPower = prev; return; }
   const a = await done;
-  if (a.ok) { pending = { action, at: Date.now() }; haptic(); ask(); }
+  if (a.ok) { pending = { action, at: Date.now() }; touchOpened = false; haptic(); ask(); }
   else toast(t('panel.pcp.failed', { error: a.error || '?' }), 'err', '', 5);
   render();
 }
@@ -144,7 +153,6 @@ const CLOUD_OFF = '<svg class="pcp-ico" viewBox="0 0 24 24" fill="none" stroke="
 const R = 44, C = 2 * Math.PI * R;
 const ringHtml = `<svg class="pcp-ring" viewBox="0 0 100 100"><circle class="pcp-track" cx="50" cy="50" r="${R}"/><circle class="pcp-arc" cx="50" cy="50" r="${R}" stroke-dasharray="${C} ${C}"/><circle class="pcp-hold" cx="50" cy="50" r="${R}" stroke-dasharray="${C} ${C}" stroke-dashoffset="${C}"/></svg>`;
 
-const clock = (ms) => { const x = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`; };
 const upText = (sec) => {
   const d = Math.floor(sec / 86400), hr = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
   return d ? t('time.dH', { d, h: hr }) : hr ? t('time.hMin', { h: hr, m }) : t('time.min', { m });
@@ -160,9 +168,7 @@ function powerControl(box, big) {
   btn.type = 'button';
   btn.innerHTML = ringHtml + `<span class="pcp-icon"></span>`;
   const state = h('div', 'pcp-state'), sub = h('div', 'pcp-sub'), hint = h('div', 'pcp-hint');
-  // waiting for the system: a thin bar fills over the 3 minutes it waits
-  const bar = h('div', 'pcp-bar', h('i'));
-  const txt = h('div', 'pcp-txt', state, sub, hint, bar);
+  const txt = h('div', 'pcp-txt', state, sub, hint);
   box.append(btn, txt);
   const arc = btn.querySelector('.pcp-arc'), hold = btn.querySelector('.pcp-hold'), icon = btn.querySelector('.pcp-icon');
   let s = { k: 'checking' }, holding = 0, holdTimer = 0, shown = '';
@@ -206,7 +212,7 @@ function powerControl(box, big) {
     const lines = (() => {
       switch (k) {
         case 'on': return [t('panel.pcp.on'), Number.isFinite(s.upSec) ? t('panel.pcp.upFor', { dur: upText(s.upSec) }) : '', t('panel.pcp.holdOff')];
-        case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitSystem'), clock(Date.now() - s.since)];
+        case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitSystem'), ''];
         case 'noconn': return [t('panel.pcp.on'), t('panel.pcp.noConn'), t('panel.pcp.noConnHint')];
         case 'off': return [t('panel.pcp.off'), s.since ? t('panel.pcp.offSince', { time: timeOf(s.since) }) : '', t('panel.pcp.holdOn')];
         case 'hold': return [t(s.k === 'on' ? 'panel.pcp.confirmOff' : 'panel.pcp.confirmOn'), t('panel.pcp.keepHolding'), t('panel.pcp.release')];
@@ -225,8 +231,6 @@ function powerControl(box, big) {
     box.dataset.pcp = k;
     state.textContent = lines[0]; sub.textContent = lines[1]; hint.textContent = lines[2];
     hint.hidden = !lines[2];
-    bar.hidden = k !== 'booting';
-    if (k === 'booting') bar.firstChild.style.width = `${Math.min(100, (100 * (Date.now() - s.since)) / BOOT_LIMIT_MS)}%`;
     icon.innerHTML = k === 'nc' ? CLOUD_OFF : POWER;
     // the arc: full when on, a quarter that turns while switching, none when off
     arc.style.strokeDashoffset = String(k === 'on' || k === 'noconn' ? 0 : k === 'stopping' || k === 'starting' || k === 'booting' ? C * 0.72 : C);
@@ -263,7 +267,10 @@ export function watchPcPower(on) {
 export const pcPowerBooting = () => pcPowerState().k === 'booting';
 export const pcOverlayOpen = () => !!overlay && !overlay.hidden;
 export function bumpPcOverlay() { overlayUntil = Date.now() + OVERLAY_MS; }
-export function openPcOverlay() {
+const overlayShown = () => !!overlay && !overlay.hidden;
+/** [byTouch]: a touch on the black screen opened it (main.js); otherwise a PC that started did. */
+export function openPcOverlay(byTouch = false) {
+  touchOpened = byTouch;
   if (!overlay) {
     overlay = h('div', 'pcp-overlay');
     overlay.id = 'pcpOverlay';
@@ -276,7 +283,7 @@ export function openPcOverlay() {
   }
   overlay.hidden = false;
   noconnUntil = 0;
-  if (Date.now() - card.at > POLL_SWITCHING_MS) card = { ...card, at: 0 }; // what it shows is asked again
+  if (Date.now() - card.at > POLL_SWITCHING_MS) askNow = true; // asked again in the background; the last state stays on screen
   bumpPcOverlay();
   overlayStop?.();
   overlayStop = use(() => {
