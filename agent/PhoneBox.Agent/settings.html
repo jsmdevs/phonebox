@@ -6119,10 +6119,12 @@ function renderUpdate(u) {
     ...line(t('s.adv.lastCheck'), s.lastCheck ? new Date(s.lastCheck).toLocaleString() : t('s.adv.notYet')));
   // a copy outside the installed folder never updates itself (the line above says so): no button that does nothing (#497)
   const agentUpdate = s.agentUpdate && u.installed;
-  $('updApply').hidden = !(agentUpdate || s.appUpdate);
+  // fork patch: no "Update now" here or in the header; upstream's build would drop the fork's patches, and the daily
+  // "PhoneBox - actualizar fork" task updates this copy instead (/api/update/apply installs nothing)
+  $('updApply').hidden = true;
   // the same update, in the header: it is the one thing on this page that changes the agent itself
   const top = $('updTop'), busy = !!s.state && s.state !== 'idle' && s.state !== 'checking';
-  top.hidden = !(agentUpdate || s.appUpdate);
+  top.hidden = true;
   top.disabled = busy;
   const label = busy ? t('s.updTop.busy') : t('s.updTop', { v: s.latest });
   top.replaceChildren(icon('download', 'm'), h('span', { class: 'lbl' }, label));
