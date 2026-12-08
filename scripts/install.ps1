@@ -5,7 +5,7 @@
 .DESCRIPTION
   1. Publishes the agent to a temporary staging folder.
   2. Stops a running agent and installs the staged build in %LOCALAPPDATA%\PhoneBox\app.
-  3. Optionally adds a Start-with-Windows shortcut.
+  3. Optionally starts the agent with Windows (fork: a logon task, "PhoneBox - agente", instead of a Startup shortcut).
   4. Optionally installs the panel APK on the connected phone: the newest of dist\ and the last build, rebuilt
      first when the app's sources are newer (or with -BuildApk).
   5. Starts the agent (it lives in the system tray).
@@ -31,6 +31,7 @@ $root = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'install-apk.ps1')
 $app = Join-Path $env:LOCALAPPDATA 'PhoneBox\app'
 $exe = Join-Path $app 'PhoneBoxAgent.exe'
+$AgentTaskName = 'PhoneBox - agente' # fork: start with Windows (-Autostart)
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw '.NET 10 SDK is required: winget install Microsoft.DotNet.SDK.10' }
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('phonebox-publish-' + [guid]::NewGuid().ToString('N'))
@@ -76,13 +77,31 @@ if ($programs -and (Test-Path $programs)) {
 }
 
 if ($Autostart) {
-    Write-Host '==> Adding Start-with-Windows shortcut'
-    $shell = New-Object -ComObject WScript.Shell
-    $lnk = $shell.CreateShortcut((Join-Path $startup 'PhoneBox.lnk'))
-    $lnk.TargetPath = $exe
-    $lnk.WorkingDirectory = $app
-    $lnk.Description = 'PhoneBox agent'
-    $lnk.Save()
+    # Fork: a logon task instead of the Startup folder, which Windows runs late (after Explorer and a startup delay).
+    # It starts a few seconds after the "PhoneBox - LibreHardwareMonitor" task (no delay), so the CPU temperature is
+    # there from the start; the agent also keeps retrying LibreHardwareMonitor every 2 s for its first minutes.
+    # A normal-rights task for this user: no administrator needed.
+    Write-Host "==> Start with Windows: task '$AgentTaskName' at logon"
+    try {
+        $me = "$env:USERDOMAIN\$env:USERNAME"
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $me
+        $trigger.Delay = 'PT5S'
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+            -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 4
+        Register-ScheduledTask -TaskName $AgentTaskName -Force `
+            -Action (New-ScheduledTaskAction -Execute $exe -WorkingDirectory $app) -Trigger $trigger -Settings $settings `
+            -Principal (New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited) `
+            -Description 'PhoneBox (fork): starts the PhoneBox agent at logon.' | Out-Null
+        Remove-Item (Join-Path $startup 'PhoneBox.lnk') -ErrorAction SilentlyContinue
+    } catch {
+        Write-Warning "Could not register the logon task ($($_.Exception.Message)); using a Startup shortcut instead"
+        $shell = New-Object -ComObject WScript.Shell
+        $lnk = $shell.CreateShortcut((Join-Path $startup 'PhoneBox.lnk'))
+        $lnk.TargetPath = $exe
+        $lnk.WorkingDirectory = $app
+        $lnk.Description = 'PhoneBox agent'
+        $lnk.Save()
+    }
 }
 
 Write-Host '==> Starting agent'
