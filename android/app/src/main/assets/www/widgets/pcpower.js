@@ -109,8 +109,11 @@ function schedule() {
   if (!users.size) return;
   timer = setInterval(() => {
     if (document.hidden) return;
-    const every = pending ? POLL_SWITCHING_MS : agentUp() ? POLL_AGENT_MS : POLL_IDLE_MS;
-    if (Date.now() - card.at >= every) ask();
+    // Settings › PC power button › "Notice when the PC is turned on…" off: no regular asking, only during a switch
+    // (an answer of 0 means "ask now": the PC just disconnected, or the PC-off screen opened)
+    const watch = cfg.pcPower?.watch !== false;
+    const every = pending ? POLL_SWITCHING_MS : agentUp() ? (watch ? POLL_AGENT_MS : Infinity) : watch ? POLL_IDLE_MS : Infinity;
+    if (!card.at || Date.now() - card.at >= every) ask();
     render();
   }, 1000);
   if (!card.at || Date.now() - card.at > POLL_SWITCHING_MS) ask();
@@ -269,6 +272,7 @@ export function openPcOverlay() {
   }
   overlay.hidden = false;
   noconnUntil = 0;
+  if (Date.now() - card.at > POLL_SWITCHING_MS) card = { ...card, at: 0 }; // what it shows is asked again
   bumpPcOverlay();
   overlayStop?.();
   overlayStop = use(() => {
