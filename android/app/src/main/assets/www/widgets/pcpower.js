@@ -36,6 +36,7 @@ let lastGood = null; // { on, at } kept for "Last known: ..."
 let offSince = 0, loaded = false;
 function load() { if (loaded) return; loaded = true; lastGood = store.get('pcp-last', null); offSince = +store.get('pcp-off-since', 0) || 0; }
 let pending = null; // { action, at }
+let onSince = 0, booted = false; // when the card was first seen on with Windows not connected yet
 let asking = 0, askId = 0, askedAt = 0;
 const users = new Set(); // render functions of the widgets and the PC-off screen
 let timer = 0;
@@ -49,6 +50,8 @@ window.onPcPower = (json) => {
   if (card.ok) {
     if (card.on === false && !offSince) { offSince = Date.now(); store.set('pcp-off-since', offSince); }
     if (card.on === true && offSince) { offSince = 0; store.set('pcp-off-since', 0); }
+    if (card.on && !onSince && !agentUp()) onSince = pending?.action === 'on' ? pending.at : card.at;
+    if (!card.on) onSince = 0;
     lastGood = { on: card.on, at: card.at }; store.set('pcp-last', lastGood);
   }
   render();
@@ -83,18 +86,20 @@ export function pcPowerState() {
       else if (age > SWITCH_LIMIT_MS) { pending = null; toast(t('panel.pcp.slowOff'), 'err', '', 6); }
       else return { k: 'stopping' };
     } else {
-      if (agentUp() || (seen && card.on === true && age > 15_000)) pending = null;
+      if (agentUp() || (seen && card.on === true)) pending = null;
       else if (age > SWITCH_LIMIT_MS) { pending = null; toast(t('panel.pcp.slowOn'), 'err', '', 6); }
       else return { k: 'starting' };
     }
   }
   if (agentUp()) {
+    if (onSince) { onSince = 0; toast(t('panel.pcp.connected'), 'ok', '', 4); }
     if (offSince) { offSince = 0; store.set('pcp-off-since', 0); }
     return { k: 'on', upSec: D.state?.pc?.uptimeSec };
   }
   if (!card.at) return { k: 'checking' };
   if (!card.ok) return { k: 'nc', offline: card.online === false };
-  return card.on ? { k: 'on' } : { k: 'off', since: offSince && downAt ? Math.min(offSince, downAt) : offSince || downAt };
+  // the card says on but Windows has not connected yet: started here, with the PC's own button or from Smart Life
+  return card.on ? { k: 'booting', since: onSince || card.at } : { k: 'off', since: offSince && downAt ? Math.min(offSince, downAt) : offSince || downAt };
 }
 
 function schedule() {
@@ -134,6 +139,7 @@ const CLOUD_OFF = '<svg class="pcp-ico" viewBox="0 0 24 24" fill="none" stroke="
 const R = 44, C = 2 * Math.PI * R;
 const ringHtml = `<svg class="pcp-ring" viewBox="0 0 100 100"><circle class="pcp-track" cx="50" cy="50" r="${R}"/><circle class="pcp-arc" cx="50" cy="50" r="${R}" stroke-dasharray="${C} ${C}"/><circle class="pcp-hold" cx="50" cy="50" r="${R}" stroke-dasharray="${C} ${C}" stroke-dashoffset="${C}"/></svg>`;
 
+const clock = (ms) => { const x = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`; };
 const upText = (sec) => {
   const d = Math.floor(sec / 86400), hr = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
   return d ? t('time.dH', { d, h: hr }) : hr ? t('time.hMin', { h: hr, m }) : t('time.min', { m });
@@ -193,6 +199,7 @@ function powerControl(box, big) {
     const lines = (() => {
       switch (k) {
         case 'on': return [t('panel.pcp.on'), Number.isFinite(s.upSec) ? t('panel.pcp.upFor', { dur: upText(s.upSec) }) : '', t('panel.pcp.holdOff')];
+        case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitWindows', { time: clock(Date.now() - s.since) }), t('panel.pcp.waitHint')];
         case 'off': return [t('panel.pcp.off'), s.since ? t('panel.pcp.offSince', { time: timeOf(s.since) }) : '', t('panel.pcp.holdOn')];
         case 'hold': return [t(s.k === 'on' ? 'panel.pcp.confirmOff' : 'panel.pcp.confirmOn'), t('panel.pcp.keepHolding'), t('panel.pcp.release')];
         case 'stopping': return [t('panel.pcp.stopping'), t('panel.pcp.closingWindows'), t('panel.pcp.waitCard')];
@@ -212,7 +219,7 @@ function powerControl(box, big) {
     hint.hidden = !lines[2];
     icon.innerHTML = k === 'nc' ? CLOUD_OFF : POWER;
     // the arc: full when on, a quarter that turns while switching, none when off
-    arc.style.strokeDashoffset = String(k === 'on' ? 0 : k === 'stopping' || k === 'starting' ? C * 0.72 : C);
+    arc.style.strokeDashoffset = String(k === 'on' ? 0 : k === 'stopping' || k === 'starting' || k === 'booting' ? C * 0.72 : C);
     btn.disabled = !action() && k !== 'hold';
     btn.setAttribute('aria-label', lines[0] + (lines[2] ? '. ' + lines[2] : ''));
   }
@@ -235,6 +242,14 @@ W['pc-power'] = {
 // Over the black layer that covers the panel while the PC is unreachable: a touch shows the power button with the
 // card's state for OVERLAY_MS (each touch on it starts the time again), then it is black again. main.js decides when.
 let overlay = null, overlayCtl = null, overlayUntil = 0, overlayTimer = 0, overlayStop = null;
+/** Fork patch: while the panel is black for an unreachable PC, main.js keeps the card watched (every 30 s) so a PC
+ * started with its own button or from Smart Life shows up; it opens the screen by itself then. */
+let watchStop = null;
+export function watchPcPower(on) {
+  if (on && !watchStop) watchStop = use(() => {});
+  else if (!on && watchStop) { watchStop(); watchStop = null; }
+}
+export const pcPowerBooting = () => pcPowerState().k === 'booting';
 export const pcOverlayOpen = () => !!overlay && !overlay.hidden;
 export function bumpPcOverlay() { overlayUntil = Date.now() + OVERLAY_MS; }
 export function openPcOverlay() {
@@ -254,13 +269,14 @@ export function openPcOverlay() {
   overlayStop = use(() => {
     overlayCtl.paint();
     const left = Math.max(0, Math.ceil((overlayUntil - Date.now()) / 1000));
-    overlay.querySelector('.pcp-left').textContent = t('panel.pcp.hides', { s: left });
+    const waiting = ['starting', 'stopping', 'booting'].includes(pcPowerState().k);
+    overlay.querySelector('.pcp-left').textContent = waiting ? '' : t('panel.pcp.hides', { s: left });
   });
   clearInterval(overlayTimer);
   overlayTimer = setInterval(() => {
     const s = pcPowerState().k;
     // a switch under way keeps it up; the PC answering again closes it (the pages come back by themselves)
-    if (s === 'starting' || s === 'stopping') bumpPcOverlay();
+    if (s === 'starting' || s === 'stopping' || s === 'booting') bumpPcOverlay();
     if (agentUp() && s !== 'stopping') closePcOverlay();
     else if (Date.now() > overlayUntil && !overlay.querySelector('.pcp-holding')) closePcOverlay();
   }, 500);
