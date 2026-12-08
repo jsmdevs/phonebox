@@ -16,7 +16,7 @@ import './widgets/sky.js';
 import './widgets/web.js';
 import './widgets/photos.js';
 import './widgets/controls.js';
-import { bumpPcOverlay, openPcOverlay, pcOverlayOpen, pcPowerReady, syncPcPower } from './widgets/pcpower.js'; // fork patch
+import { bumpPcOverlay, openPcOverlay, pcOverlayOpen, pcPowerBooting, pcPowerReady, syncPcPower, watchPcPower } from './widgets/pcpower.js'; // fork patch
 import './widgets/console.js';
 import './widgets/dictate.js';
 import './widgets/camera.js';
@@ -3982,6 +3982,11 @@ export function applyBurnIn() {
   const idleDim = after > 0 && !PREVIEW && !nightOn && $('approval').hidden
     && Date.now() - Math.max(lastTouch, lastNav, lastWake) > after;
   const black = pcIdleStage() === 2 || (restPhase?.rest === true && d.restMode !== 'clock'); // over the night clock too
+  // fork patch, PC power: under the black of an unreachable PC the card is watched, and a PC that starts (from the widget,
+  // its own button or Smart Life) brings up the power screen with "waiting for Windows" until the agent answers
+  const pcOffScreen = black && online === false && !PREVIEW && cfg.pcPower?.overlay !== false && cfg.pcPower?.configured === true && pcPowerReady();
+  watchPcPower(pcOffScreen);
+  if (pcOffScreen && !pcOverlayOpen() && pcPowerBooting()) openPcOverlay();
   const dim = idleDim || black;
   if (black !== blackedOut) {
     blackedOut = black;
