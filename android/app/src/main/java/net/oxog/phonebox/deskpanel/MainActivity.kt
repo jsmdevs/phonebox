@@ -95,6 +95,10 @@ class MainActivity : Activity(), SensorEventListener {
     }
     private val haVoiceTts by haVoiceTtsLazy
     private lateinit var link: AgentLink
+    // fork patch: the PC's Smart Life power card (see PcPower); answers go to window.onPcPower
+    private val pcPower by lazy {
+        PcPower(this, link) { json -> runOnUiThread { if (!destroyed) web.evaluateJavascript("window.onPcPower && window.onPcPower(${JSONObject.quote(json)})", null) } }
+    }
     private lateinit var stream: AgentStream
     private val haVoiceRequestGate = Any()
     private val haVoiceRequests = mutableMapOf<Int, Future<*>>()
@@ -1001,6 +1005,7 @@ class MainActivity : Activity(), SensorEventListener {
         fdChecks.shutdownNow()
         dictation.cancel(0)
         if (haVoiceTtsLazy.isInitialized()) haVoiceTts.destroy()
+        if (::link.isInitialized) pcPower.close()
         if (phoneAppsLazy.isInitialized()) phoneApps.close()
         if (appUpdateLazy.isInitialized()) { AppUpdate.onState = null; appUpdateLazy.value.close() }
         sensors?.unregisterListener(this)
@@ -1461,6 +1466,18 @@ class MainActivity : Activity(), SensorEventListener {
          */
         @JavascriptInterface
         fun wakePc(key: String, id: String): Boolean = ok(key) && link.wake(id)
+
+        /** Fork patch, PC power: whether the app has the Tuya keys and the power card (see [PcPower]). */
+        @JavascriptInterface
+        fun pcPowerReady(key: String): Boolean = ok(key) && pcPower.ready()
+
+        /** Fetches the keys and the card from the agent again (after the settings changed). */
+        @JavascriptInterface
+        fun pcPowerSync(key: String) { if (ok(key)) pcPower.sync() }
+
+        /** "state", "on" or "off"; the answer comes back through window.onPcPower with this [id]. */
+        @JavascriptInterface
+        fun pcPowerAsk(key: String, id: Int, action: String) { if (ok(key) && action in setOf("state", "on", "off")) pcPower.ask(id, action) }
 
         /** "landscape" (default), "portrait" or "auto" (follow the phone). */
         @JavascriptInterface
