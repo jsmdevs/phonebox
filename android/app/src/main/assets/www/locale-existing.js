@@ -3802,7 +3802,7 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "panel.pcp.slowOn": "La PC no se encendió después de 3 minutos",
       "panel.pcp.hides": "Se oculta en {s} s",
       "panel.pcp.waitSystem": "Esperando conexión con el sistema",
-      "panel.pcp.noConn": "No se estableció ninguna conexión con el sistema",
+      "panel.pcp.noConn": "No se estableció conexión con el sistema",
       "panel.pcp.noConnHint": "La pantalla pasa a negro para descansar. Vuelve sola si el sistema se conecta.",
       "panel.pcp.connected": "Sistema conectado",
       "s.pcp.title": "Botón de encendido de la PC",

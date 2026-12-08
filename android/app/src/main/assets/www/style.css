@@ -2802,14 +2802,6 @@ body.wear-fade .card { border-color: color-mix(in srgb, var(--line) calc(100% - 
 .pcp-big[data-pcp="booting"] .pcp-sub, .pcp-big[data-pcp="noconn"] .pcp-sub { margin-top: 12px; line-height: 1.25; }
 .pcp-big[data-pcp="booting"] .pcp-hint { margin-top: 18px; font-size: 17px; color: #8a94a3; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
 .pcp-big[data-pcp="noconn"] .pcp-hint { margin-top: 14px; }
-.pcp-bar { width: 100%; max-width: 240px; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 8px; }
-.pcp-bar[hidden] { display: none; }
-.pcp-bar i { display: block; height: 100%; width: 0; background: #22c55e; border-radius: 3px; transition: width 1s linear; }
-.pcp-big .pcp-bar { margin-top: 10px; width: 240px; }
-/* mockup B: the button beside the texts */
-.pcp-big.pcp-row { flex-direction: row; gap: 48px; text-align: start; }
-.pcp-big.pcp-row .pcp-txt { align-items: flex-start; }
-.pcp-big.pcp-row .pcp-sub { max-width: 46vw; }
 [data-pcp="nc"], [data-pcp="unset"], [data-pcp="noapp"], [data-pcp="checking"] { --pc: #8a94a3; }
 .pcp-btn { position: relative; flex: none; width: clamp(54px, min(68cqh, 42cqw), 132px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
   color: var(--pc); touch-action: none; -webkit-user-select: none; user-select: none; transition: transform .15s ease; }

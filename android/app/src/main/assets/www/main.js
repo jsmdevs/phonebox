@@ -3544,7 +3544,7 @@ function onTouchBegin(e) {
 function pcOverlayTouch() {
   if (pcOverlayOpen()) { bumpPcOverlay(); return true; }
   if (!blackedOut || online !== false || PREVIEW || cfg.pcPower?.overlay === false || !cfg.pcPower?.configured || !pcPowerReady()) return false;
-  openPcOverlay();
+  openPcOverlay(true);
   return true;
 }
 window.addEventListener('pointerdown', (e) => {
