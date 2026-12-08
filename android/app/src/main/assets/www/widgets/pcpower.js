@@ -201,7 +201,7 @@ function powerControl(box, big) {
     const lines = (() => {
       switch (k) {
         case 'on': return [t('panel.pcp.on'), Number.isFinite(s.upSec) ? t('panel.pcp.upFor', { dur: upText(s.upSec) }) : '', t('panel.pcp.holdOff')];
-        case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitWindows', { time: clock(Date.now() - s.since) }), t('panel.pcp.waitHint')];
+        case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitWindows', { time: clock(Date.now() - s.since) }), ''];
         case 'noconn': return [t('panel.pcp.on'), t('panel.pcp.noConn'), t('panel.pcp.noConnHint')];
         case 'off': return [t('panel.pcp.off'), s.since ? t('panel.pcp.offSince', { time: timeOf(s.since) }) : '', t('panel.pcp.holdOn')];
         case 'hold': return [t(s.k === 'on' ? 'panel.pcp.confirmOff' : 'panel.pcp.confirmOn'), t('panel.pcp.keepHolding'), t('panel.pcp.release')];
