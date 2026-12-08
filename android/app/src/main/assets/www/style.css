@@ -2787,6 +2787,14 @@ body.wear-fade .card { border-color: color-mix(in srgb, var(--line) calc(100% - 
 [data-pcp="stopping"] { --pc: #f59e0b; }
 [data-pcp="starting"] { --pc: #60a5fa; }
 [data-pcp="booting"] { --pc: #22c55e; }
+[data-pcp="noconn"] { --pc: #f59e0b; }
+/* waiting for the system: the line that says so is big and bright, so it reads from across the desk */
+[data-pcp="booting"] .pcp-sub, [data-pcp="noconn"] .pcp-sub { font-size: clamp(14px, 12cqh, 20px); font-weight: 600; color: var(--text); -webkit-line-clamp: 3; }
+[data-pcp="noconn"] .pcp-sub { color: #fbbf24; }
+.pcp-big[data-pcp="booting"] .pcp-sub, .pcp-big[data-pcp="noconn"] .pcp-sub { font-size: clamp(20px, 5.5vmin, 30px); max-width: 80vw; color: #e5e9ee; }
+.pcp-big[data-pcp="noconn"] .pcp-sub { color: #fbbf24; }
+.pcp-big[data-pcp="booting"] .pcp-state, .pcp-big[data-pcp="noconn"] .pcp-state { font-size: 18px; }
+.pcp-big[data-pcp="booting"] .pcp-hint, .pcp-big[data-pcp="noconn"] .pcp-hint { font-size: 15px; color: #6b7480; }
 [data-pcp="nc"], [data-pcp="unset"], [data-pcp="noapp"], [data-pcp="checking"] { --pc: #8a94a3; }
 .pcp-btn { position: relative; flex: none; width: clamp(54px, min(68cqh, 42cqw), 132px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
   color: var(--pc); touch-action: none; -webkit-user-select: none; user-select: none; transition: transform .15s ease; }
