@@ -11,7 +11,7 @@ import { W } from '../registry.js';
 
 const HOLD_MS = 1500, SWITCH_LIMIT_MS = 180_000, ASK_TIMEOUT_MS = 20_000;
 const POLL_IDLE_MS = 30_000, POLL_SWITCHING_MS = 4_000, POLL_AGENT_MS = 10 * 60_000;
-const OVERLAY_MS = 15_000;
+const OVERLAY_MS = 15_000, BOOT_LIMIT_MS = 180_000, NOCONN_SHOW_MS = 12_000;
 
 const native = () => !!(bridge && bridge.pcPowerAsk && bridge.pcPowerReady);
 let readyAt = 0, readyNow = false;
@@ -99,7 +99,9 @@ export function pcPowerState() {
   if (!card.at) return { k: 'checking' };
   if (!card.ok) return { k: 'nc', offline: card.online === false };
   // the card says on but Windows has not connected yet: started here, with the PC's own button or from Smart Life
-  return card.on ? { k: 'booting', since: onSince || card.at } : { k: 'off', since: offSince && downAt ? Math.min(offSince, downAt) : offSince || downAt };
+  // up to BOOT_LIMIT_MS waiting for the system; after that it says no connection came (and the black screen rests)
+  if (card.on) { const since = onSince || card.at; return Date.now() - since < BOOT_LIMIT_MS ? { k: 'booting', since } : { k: 'noconn', since }; }
+  return { k: 'off', since: offSince && downAt ? Math.min(offSince, downAt) : offSince || downAt };
 }
 
 function schedule() {
@@ -200,6 +202,7 @@ function powerControl(box, big) {
       switch (k) {
         case 'on': return [t('panel.pcp.on'), Number.isFinite(s.upSec) ? t('panel.pcp.upFor', { dur: upText(s.upSec) }) : '', t('panel.pcp.holdOff')];
         case 'booting': return [t('panel.pcp.on'), t('panel.pcp.waitWindows', { time: clock(Date.now() - s.since) }), t('panel.pcp.waitHint')];
+        case 'noconn': return [t('panel.pcp.on'), t('panel.pcp.noConn'), t('panel.pcp.noConnHint')];
         case 'off': return [t('panel.pcp.off'), s.since ? t('panel.pcp.offSince', { time: timeOf(s.since) }) : '', t('panel.pcp.holdOn')];
         case 'hold': return [t(s.k === 'on' ? 'panel.pcp.confirmOff' : 'panel.pcp.confirmOn'), t('panel.pcp.keepHolding'), t('panel.pcp.release')];
         case 'stopping': return [t('panel.pcp.stopping'), t('panel.pcp.closingWindows'), t('panel.pcp.waitCard')];
@@ -219,7 +222,7 @@ function powerControl(box, big) {
     hint.hidden = !lines[2];
     icon.innerHTML = k === 'nc' ? CLOUD_OFF : POWER;
     // the arc: full when on, a quarter that turns while switching, none when off
-    arc.style.strokeDashoffset = String(k === 'on' ? 0 : k === 'stopping' || k === 'starting' || k === 'booting' ? C * 0.72 : C);
+    arc.style.strokeDashoffset = String(k === 'on' || k === 'noconn' ? 0 : k === 'stopping' || k === 'starting' || k === 'booting' ? C * 0.72 : C);
     btn.disabled = !action() && k !== 'hold';
     btn.setAttribute('aria-label', lines[0] + (lines[2] ? '. ' + lines[2] : ''));
   }
@@ -241,6 +244,7 @@ W['pc-power'] = {
 // ---------------------------------------------------------------- the PC-off screen
 // Over the black layer that covers the panel while the PC is unreachable: a touch shows the power button with the
 // card's state for OVERLAY_MS (each touch on it starts the time again), then it is black again. main.js decides when.
+let noconnUntil = 0;
 let overlay = null, overlayCtl = null, overlayUntil = 0, overlayTimer = 0, overlayStop = null;
 /** Fork patch: while the panel is black for an unreachable PC, main.js keeps the card watched (every 30 s) so a PC
  * started with its own button or from Smart Life shows up; it opens the screen by itself then. */
@@ -264,19 +268,22 @@ export function openPcOverlay() {
     document.body.append(overlay);
   }
   overlay.hidden = false;
+  noconnUntil = 0;
   bumpPcOverlay();
   overlayStop?.();
   overlayStop = use(() => {
     overlayCtl.paint();
     const left = Math.max(0, Math.ceil((overlayUntil - Date.now()) / 1000));
-    const waiting = ['starting', 'stopping', 'booting'].includes(pcPowerState().k);
+    const waiting = ['starting', 'stopping', 'booting', 'noconn'].includes(pcPowerState().k);
     overlay.querySelector('.pcp-left').textContent = waiting ? '' : t('panel.pcp.hides', { s: left });
   });
   clearInterval(overlayTimer);
   overlayTimer = setInterval(() => {
     const s = pcPowerState().k;
     // a switch under way keeps it up; the PC answering again closes it (the pages come back by themselves)
-    if (s === 'starting' || s === 'stopping' || s === 'booting') bumpPcOverlay();
+    if (s === 'starting' || s === 'stopping' || s === 'booting') { bumpPcOverlay(); noconnUntil = 0; }
+    // the 3 minutes ran out: the notice stays NOCONN_SHOW_MS, then the screen goes black again (it rests)
+    if (s === 'noconn') { if (!noconnUntil) noconnUntil = Date.now() + NOCONN_SHOW_MS; overlayUntil = noconnUntil; }
     if (agentUp() && s !== 'stopping') closePcOverlay();
     else if (Date.now() > overlayUntil && !overlay.querySelector('.pcp-holding')) closePcOverlay();
   }, 500);
