@@ -1076,9 +1076,9 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
           <div class="field" style="margin:0"><label data-i18n="s.wear.fadeLevel">Up to (% darker)</label><input type="number" min="10" max="80" data-bind="display.fadeLevel" data-type="int"></div>
         </div>
         <span class="hint" style="display:block;margin:0 0 10px 26px" data-i18n="s.wear.fadeHint">It darkens slowly over 30 minutes; widget titles and card borders fade further. 10 minutes off (night, black, the app closed) start the count again.</span>
-        <label class="check"><input type="checkbox" data-bind="display.usageEnabled"> <span data-i18n="s.wear.usage">Count the hours on screen and warn past a daily limit</span></label>
+        <label class="check"><input type="checkbox" data-bind="display.usageEnabled"> <span data-i18n="s.wear.usage">Count the hours on screen and warn when it stays on too long</span></label>
         <div class="row" style="display:flex;flex-wrap:wrap;gap:10px 16px;margin:6px 0 4px 26px">
-          <div class="field" style="margin:0"><label data-i18n="s.wear.usageLimit">Daily limit (hours)</label><input type="number" min="1" max="24" data-bind="display.usageLimitH" data-type="int"></div>
+          <div class="field" style="margin:0"><label data-i18n="s.wear.usageLimit">Limit (hours on without going dark)</label><input type="number" min="1" max="24" data-bind="display.usageLimitH" data-type="int"></div>
         </div>
         <span class="hint" style="display:block;margin:0 0 0 26px" data-i18n="s.wear.usageHint">Counted on the phone while the pages are on screen (not at night, in black or resting). Today's hours show on the all-pages overview.</span>
       </div>

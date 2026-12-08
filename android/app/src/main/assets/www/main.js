@@ -3928,8 +3928,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) undi
 //    top-bottom, then top-bottom only, then back (upright: left-right only).
 //  - fade (display.fadeEnabled): after fadeAfterH hours of continuous use the panel darkens over 30 minutes by up to
 //    fadeLevel %, and the widget titles and card borders fade further. 10 minutes off (night, black, app closed) start over.
-//  - usage (display.usageEnabled): the hours with the pages on screen, per day, kept on the phone; past usageLimitH a card
-//    says so once a day. The overview shows today's hours.
+//  - usage (display.usageEnabled): the hours with the pages on screen, kept on the phone; past usageLimitH hours on without
+//    going dark (the OLED rest only pauses the count; black for an idle or unreachable PC starts it over) a card says so,
+//    once until the next dark spell. The overview shows today's hours.
 // Time counts only while the pages are on screen: not at night, under the black layer, while resting or hidden.
 const WEAR_BREAK_MS = 10 * 60_000;
 const WEAR_RAMP_MS = 30 * 60_000;
@@ -3941,6 +3942,12 @@ const wearSaved = (!PREVIEW && store.get('wear', null)) || {};
 const wear = { day: wearSaved.day || '', usedMs: +wearSaved.usedMs || 0, warnedDay: wearSaved.warnedDay || '', contMs: 0, sinceRestMs: 0, offMs: 0 };
 // a reload (new settings, an update) shorter than a break keeps the continuous time
 if (Date.now() - (+wearSaved.at || 0) < WEAR_BREAK_MS) { wear.contMs = +wearSaved.contMs || 0; wear.sinceRestMs = +wearSaved.sinceRestMs || 0; }
+// the screen-on limit counts the time the panel has been on without going dark (wear.onMs): the OLED rest pauses it, any
+// other dark spell of a minute or more (PC idle or unreachable, night, the app closed) starts it over and allows a new card
+const WEAR_ON_RESET_MS = 60_000;
+wear.onMs = Date.now() - (+wearSaved.at || 0) < WEAR_ON_RESET_MS ? +wearSaved.onMs || 0 : 0;
+wear.onWarned = wear.onMs > 0 && wearSaved.onWarned === true;
+wear.darkMs = 0;
 let wearLast = 0, wearSavedAt = 0, wearFade = -1, restSnoozeUntil = 0, wearCard = null, wearCardTimer = 0;
 
 /** "2 h 05 min" / "45 min" */
@@ -4021,7 +4028,10 @@ function applyWear(now = Date.now()) {
   const restLen = wearNum(d.restMin, 2, 1, 60) * 60_000;
   if (wearScreenOn()) {
     wear.usedMs += dt; wear.contMs += dt; wear.sinceRestMs += dt; wear.offMs = 0;
+    wear.onMs += dt; wear.darkMs = 0;
   } else {
+    // dark but not for the OLED rest: a long enough spell starts the screen-on count over
+    if (!restPhase?.rest) { wear.darkMs += dt; if (wear.darkMs >= WEAR_ON_RESET_MS) { wear.onMs = 0; wear.onWarned = false; } }
     wear.offMs += dt;
     if (wear.offMs >= WEAR_BREAK_MS) wear.contMs = 0;
     if (wear.offMs >= restLen) wear.sinceRestMs = 0; // the panel was off as long as a rest: that was the rest
@@ -4072,11 +4082,11 @@ function applyWear(now = Date.now()) {
   ov.hidden = !counting;
   if (counting && !$('overview').hidden) ov.textContent = t('panel.usageToday', { time: wearDuration(wear.usedMs) });
   const limitH = wearNum(d.usageLimitH, 8, 1, 24);
-  if (counting && wear.warnedDay !== day && wear.usedMs >= limitH * 3_600_000 && !restPhase && !prompt && wearScreenOn() && !wearCard) {
-    wear.warnedDay = day;
+  if (counting && !wear.onWarned && wear.onMs >= limitH * 3_600_000 && !restPhase && !prompt && wearScreenOn() && !wearCard) {
+    wear.onWarned = true;
     wearSave(now);
     showWearCard('usage', {
-      name: t('panel.usageTitle'), line: t('panel.usageLine', { time: wearDuration(wear.usedMs), limit: limitH }),
+      name: t('panel.usageTitle'), line: t('panel.usageLine', { time: wearDuration(wear.onMs), limit: limitH }),
       detail: t('panel.usageHint'), num: `${limitH}h`, go: t('panel.usageOk'), onGo: hideWearCard,
     });
     wearCardTimer = setTimeout(() => { if (wearCard === 'usage') hideWearCard(); }, 60_000);
