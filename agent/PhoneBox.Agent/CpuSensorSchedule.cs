@@ -28,17 +28,20 @@ internal struct CpuSensorSchedule
     /// LibreHardwareMonitor failed to answer. True when it has just gone down, so its readings are to be replaced;
     /// a slow answer now and then (see <see cref="SystemMonitor.LhmFailed"/>) or a failed retry while down is false.
     /// </summary>
-    public bool LhmFailed(DateTime now)
+    /// <remarks>Fork: while the agent is <paramref name="starting"/> (its first minutes after logon, when LibreHardwareMonitor
+    /// may still be opening) it is asked again every 2 s, so the CPU temperature shows up as soon as the web server answers.</remarks>
+    public bool LhmFailed(DateTime now, bool starting = false)
     {
+        var retry = starting ? Fast : Slow;
         if (LhmDown)
         {
-            _nextLhmTry = now + Slow;
+            _nextLhmTry = now + retry;
             return false;
         }
         var (down, _) = SystemMonitor.LhmFailed(ref _failures);
         if (!down) return false;
         LhmDown = true;
-        _nextLhmTry = now + Slow;
+        _nextLhmTry = now + retry;
         return true;
     }
 

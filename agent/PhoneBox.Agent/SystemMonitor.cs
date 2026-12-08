@@ -578,6 +578,7 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
 #else
 #pragma warning disable CS0162
         var schedule = new CpuSensorSchedule();
+        var lhmStarted = Stopwatch.GetTimestamp();
         int? previousPort = null;
         while (!ct.IsCancellationRequested)
         {
@@ -618,7 +619,7 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 catch
                 {
-                    wentDown = schedule.LhmFailed(DateTime.UtcNow);
+                    wentDown = schedule.LhmFailed(DateTime.UtcNow, starting: Stopwatch.GetElapsedTime(lhmStarted) < LhmStartupWindow);
                 }
             }
             var afterburnerRead = false;
@@ -659,6 +660,9 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
     /// </summary>
     internal static (bool Clear, TimeSpan Delay) LhmFailed(ref int failures) =>
         ++failures >= LhmKeepFailures ? (true, TimeSpan.FromSeconds(30)) : (false, TimeSpan.FromSeconds(2));
+
+    /// <summary>Fork: how long after the agent starts a missing LibreHardwareMonitor is still retried every 2 s.</summary>
+    internal static readonly TimeSpan LhmStartupWindow = TimeSpan.FromMinutes(3);
 
     internal const int LhmKeepFailures = 3;
 

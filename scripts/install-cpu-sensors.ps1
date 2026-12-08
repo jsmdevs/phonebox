@@ -236,7 +236,7 @@ try {
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $ForUser
     $principal = New-ScheduledTaskPrincipal -UserId $ForUser -LogonType Interactive -RunLevel Highest
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
-        -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 4 # normal priority, not below normal
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $set `
         -Description 'PhoneBox (fork): abre LibreHardwareMonitor para la temperatura y la potencia de la CPU.' -Force | Out-Null
 
