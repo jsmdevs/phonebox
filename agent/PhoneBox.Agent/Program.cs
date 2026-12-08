@@ -936,6 +936,15 @@ app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, Cancellat
     Results.Json(await MqttConnection.TestAsync(MqttConfig.ForTest(body, cfg.Get().Mqtt), ct)));
 // Settings › General › Battery care › Smart Life › Load devices (local only; only the credentials in the body are used)
 app.MapPost("/api/tuya/devices", async (TuyaConfig body, TuyaCloud tuya) => Results.Json(await tuya.ListAsync(body)));
+// Fork patch, PC power widget: the phone app keeps the Tuya keys and the power card so it can still turn the PC on while
+// this agent is off. Read by the app itself (not the panel's page), over USB or Wi-Fi with the phone's key; null when unset.
+app.MapGet("/api/pcpower/link", (ConfigStore cfg) =>
+{
+    var c = cfg.Get();
+    return Results.Json(c.PcPower.Switch is { } sw && c.Tuya.AccessId is { } id && c.Tuya.AccessSecret is { } secret
+        ? new { link = (object?)new { region = c.Tuya.Region, accessId = id, accessSecret = secret, device = sw } }
+        : new { link = (object?)null });
+});
 
 // Settings › General › Photo frame › Immich › Load albums (local only: not on the Wi-Fi allow-list). The key in the body
 // is used for this request only; the saved one stands in when the address is unchanged and the field was left empty.

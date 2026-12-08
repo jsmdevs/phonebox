@@ -89,6 +89,8 @@ public sealed class AgentConfig
     /// <summary>Home Assistant address and long-lived access token (the token never goes to the phone).</summary>
     public HomeAssistantConfig HomeAssistant { get; set; } = new();
     public TuyaConfig Tuya { get; set; } = new();
+    /// <summary>Fork patch: the PC's power card in Smart Life (PC power widget and the PC-off screen).</summary>
+    public PcPowerConfig PcPower { get; set; } = new();
     /// <summary>OBS Studio's WebSocket server (obs-websocket 5).</summary>
     public ObsConfig Obs { get; set; } = new();
     /// <summary>Discord desktop app (local IPC): the developer application's client id and secret (the secret never goes to the phone).</summary>
@@ -196,6 +198,8 @@ public sealed class AgentConfig
         // shows the night screen while the rule is active); what a rule matches on stays here
         rules = Rules.Select(r => new { r.Id, r.Name, r.Enabled, r.When, r.Then }),
         charge = new { Charge.Enabled, Charge.Min, Charge.Max, Charge.Reminders, Charge.ReminderAutoDismiss },
+        // fork patch: whether the phone can reach the PC's power card (the Tuya keys themselves come from /api/pcpower/link)
+        pcPower = new { configured = PcPower.Switch is not null && Tuya.AccessId is not null && Tuya.AccessSecret is not null, PcPower.Overlay },
         // OpenCode prompts: how long the Allow always button waits before it can be pressed (it saves a pattern)
         opencode = new { OpenCode.AlwaysCountdownSec },
         // the WorkBuddy switches as booleans: the phone's self-check card follows them, and ShowProgress is the
@@ -955,6 +959,18 @@ public sealed class RuleConfig
 }
 
 /// <summary>Charge guard: keep the phone's battery between Min and Max by switching its power supply.</summary>
+/// <summary>
+/// Fork patch: a Smart Life power card in the PC (shows up as a switch). The phone talks to Tuya Cloud itself, so it can
+/// turn the PC on while the agent is off; the agent only hands the phone the keys (GET /api/pcpower/link).
+/// </summary>
+public sealed class PcPowerConfig
+{
+    /// <summary>The card: "deviceId/code", like <see cref="ChargeConfig.TuyaSwitch"/>.</summary>
+    public string? Switch { get; set; }
+    /// <summary>When the panel is black because the PC is unreachable, a touch shows the power button for a few seconds.</summary>
+    public bool Overlay { get; set; } = true;
+}
+
 public sealed class ChargeConfig
 {
     public bool Enabled { get; set; }
@@ -1695,6 +1711,8 @@ public sealed partial class ConfigStore(string path)
         c.Charge.Method = c.Charge.Method is "shortcuts" or "tuya" ? c.Charge.Method : "ha";
         c.Charge.TuyaSwitch = string.IsNullOrWhiteSpace(c.Charge.TuyaSwitch) ? null : c.Charge.TuyaSwitch.Trim();
         c.Tuya = TuyaConfig.Normalize(c.Tuya);
+        c.PcPower ??= new();
+        c.PcPower.Switch = string.IsNullOrWhiteSpace(c.PcPower.Switch) ? null : c.PcPower.Switch.Trim();
         c.Charge.Entity = string.IsNullOrWhiteSpace(c.Charge.Entity) ? null : c.Charge.Entity.Trim();
 
         var ruleIds = new HashSet<string>();

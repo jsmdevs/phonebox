@@ -1200,6 +1200,18 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <label class="check"><input type="checkbox" data-bind="charge.reminderAutoDismiss"> <span data-i18n="s.battery.reminderAutoDismiss">Dismiss reminders after three seconds</span></label>
       </div>
 
+      <!-- fork patch: PC power button -->
+      <div class="card" data-status="pcPower.overlay" data-area="device">
+        <h3 data-i18n="s.pcp.title">PC power button</h3>
+        <p class="hint" style="margin:0 0 12px" data-i18n="s.pcp.lead">For a power card in the PC that shows up in Smart Life. The phone talks to Tuya Cloud itself over Wi-Fi with the Access ID and Secret of Battery care › Smart Life, so it can turn the PC on while this computer is off. Add the “PC power” widget to a page.</p>
+        <div class="grid2">
+          <div class="field"><label for="pcpSel" data-i18n="s.pcp.device">Power card</label><select id="pcpSel" onchange="cfg.pcPower ??= {}; cfg.pcPower.switch = this.value || null; changed()"></select></div>
+        </div>
+        <div class="row" style="margin-bottom:12px"><button class="btn sm" id="pcpLoad" data-i18n="s.battery.tuya.load">Load devices</button><span class="hint" id="pcpState"></span></div>
+        <label class="check"><input type="checkbox" data-bind="pcPower.overlay"> <span data-i18n="s.pcp.overlay">When the panel is black because the PC is off, a touch shows the power button for 15 seconds</span></label>
+        <span class="hint" style="display:block;margin:4px 0 0 26px" data-i18n="s.pcp.overlayHint">Needs “Cover the panel with black when the computer is unreachable” (Display). Turning the PC on or off always takes a press of a second and a half. Turning it off asks Windows to shut down, like the Smart Life app.</span>
+      </div>
+
       <div class="card" data-status="batteries.corsair" data-area="device" id="deviceBatteriesCard">
         <h3 data-i18n="s.devBatteries.title">Device batteries</h3>
         <p class="hint" style="margin:0 0 12px" data-i18n="s.devBatteries.corsairHint">Show Corsair wireless headsets, mice and keyboards on the Device batteries widget (off by default). PhoneBox then asks their USB receiver, or the device on its cable, for the battery level and charging state. Nothing is changed on the device, and iCUE keeps working.</p>
@@ -4878,10 +4890,21 @@ function renderTuya() {
   const list = !cur || tuyaDevices.some((d) => d.id === cur) ? tuyaDevices : [{ id: cur, name: cur, online: true }, ...tuyaDevices];
   $('tuyaSel').replaceChildren(h('option', { value: '' }, t('s.battery.tuya.pick')),
     ...list.map((d) => h('option', { value: d.id, selected: d.id === cur }, d.online ? d.name : t('s.battery.tuya.offline', { name: d.name }))));
+  renderPcPower();
 }
-$('tuyaLoad').onclick = async () => {
+// fork patch: the PC power card's list, from the same Smart Life devices
+function renderPcPower() {
+  cfg.pcPower ??= {};
+  const cur = cfg.pcPower.switch || '';
+  const list = !cur || tuyaDevices.some((d) => d.id === cur) ? tuyaDevices : [{ id: cur, name: cur, online: true }, ...tuyaDevices];
+  $('pcpSel').replaceChildren(h('option', { value: '' }, t('s.battery.tuya.pick')),
+    ...list.map((d) => h('option', { value: d.id, selected: d.id === cur }, d.online ? d.name : t('s.battery.tuya.offline', { name: d.name }))));
+}
+$('pcpLoad').onclick = () => loadTuya('pcpState');
+$('tuyaLoad').onclick = () => loadTuya('tuyaState');
+async function loadTuya(stateId) {
   const seq = ++tuyaSeq;
-  $('tuyaState').textContent = t('s.battery.tuya.loading');
+  $(stateId).textContent = t('s.battery.tuya.loading');
   let state = t('s.battery.tuya.failed');
   try {
     const r = await fetch('/api/tuya/devices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg.tuya || {}) });
@@ -4892,9 +4915,9 @@ $('tuyaLoad').onclick = async () => {
     }
   } catch (_) { /* state already says it failed */ }
   if (seq !== tuyaSeq) return;
-  $('tuyaState').textContent = state;
+  $(stateId).textContent = state;
   renderTuya();
-};
+}
 async function chargeTest(action) {
   if (JSON.stringify(cfg) !== saved) { toast(t('s.js.saveThenTest'), true); return; }
   const r = await fetch(`/api/charge/test?action=${action}`, { method: 'POST' });
@@ -7077,7 +7100,7 @@ function bindIndex() {
 // own features say so (FORK_FEATURES, kept by hand with each patch); anything else is new because this browser has
 // not seen it before, so a merge of a newer PhoneBox marks its new settings and cards by itself. A card's pills go
 // once you have opened it and moved on. UPSTREAM_SEED: what the v0.10.14 merge brought, before these pills existed.
-const FORK_FEATURES = new Set(["display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region"]);
+const FORK_FEATURES = new Set(["display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region", "pcPower.overlay"]);
 const UPSTREAM_SEED = new Set(["bambu.enabled", "batteries.corsair", "bridge.clipboard", "bridge.copyCodes", "bridge.notifications", "charge.reminderAutoDismiss", "charge.reminders", "claude.answerQuestions", "claude.replyOnStop", "claude.typedAnswers", "display.approvalSound", "display.approvalTone", "display.controlsSide", "display.eInk", "display.finishToastSec", "display.finishTone", "display.noShadows", "display.notifySound", "display.notifyTone", "display.rotationSec", "display.standby", "display.standbyGraceSec", "display.weekStart", "display.widgetFill", "gentleShell.phoneApprovals", "gentleShell.sessions", "gentleShell.shareSessionTitles", "ignoredDeviceSerials", "klipper.enabled", "libreHardwareMonitorPort", "llamaSwap.refreshSeconds", "llamaSwap.url", "mqtt.caFile", "mqtt.cleanSession", "mqtt.clientId", "mqtt.enabled", "mqtt.host", "mqtt.keepAliveSec", "mqtt.pinnedFingerprint", "mqtt.port", "mqtt.tls", "mqtt.transport", "mqtt.username", "mqtt.webSocketPath", "mqtt.willPayload", "mqtt.willRetain", "mqtt.willTopic", "night.torch", "night.torchMin", "nvidiaSmi", "octoPrint.enabled", "pi.phoneApprovals", "pi.sessions", "pi.shareSessionTitles", "slack.enabled", "stocks", "vibe.phoneApprovals", "vibe.sessions", "vibe.shareSessionTitles", "vibe.timeoutSec", "websites.enabled", "websites.everySec", "workBuddy.alwaysAllow", "workBuddy.alwaysCountdownSec", "workBuddy.onlyWhenAway", "workBuddy.phoneApprovals", "workBuddy.progressDetail", "workBuddy.sessions", "workBuddy.shareSessionTitles", "workBuddy.showProgress", "workBuddy.showUsage", "workBuddy.timeoutSec"]);
 const NEW_KEY = 'pb-new-seen';
 const FORK_CPU_SENSORS = 'fork:cpuSensors'; // fork: the CPU sensors line under LibreHardwareMonitor (layout page)
