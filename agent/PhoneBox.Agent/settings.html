@@ -1369,7 +1369,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="updates.auto"><span></span></label> <span data-i18n="s.updates.auto">Install new releases automatically</span></div>
         <p class="hint" style="margin:0 0 12px"><span data-i18n="s.upd.checksBefore">Checks</span> <span id="updRepo"></span> <span data-i18n="s.upd.checksAfter">on GitHub every 6 hours. The phone app is installed over USB without a prompt on the phone; the agent replaces its own files and restarts.</span></p>
         <dl id="updInfo"></dl>
-        <div class="row" style="margin-top:12px"><button class="btn" id="updCheck" data-i18n="s.updates.check">Check now</button><button class="btn" id="updChangelog" data-i18n="s.updates.changelog">See changelog</button><button class="btn primary" id="updApply" hidden data-i18n="s.updates.apply">Update now</button><span class="hint" id="updState"></span></div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="updCheck" data-i18n="s.updates.check">Check now</button><button class="btn" id="updChangelog" data-i18n="s.updates.changelog">See changelog</button><button class="btn primary" id="updApply">Actualizar (upstream + mis parches)</button><span class="hint" id="updState"></span></div>
       </div>
     </section>
 
@@ -6121,14 +6121,18 @@ function renderUpdate(u) {
     ...line(t('s.adv.lastCheck'), s.lastCheck ? new Date(s.lastCheck).toLocaleString() : t('s.adv.notYet')));
   // a copy outside the installed folder never updates itself (the line above says so): no button that does nothing (#497)
   const agentUpdate = s.agentUpdate && u.installed;
-  // fork patch: no "Update now" here or in the header; upstream's build would drop the fork's patches, and the daily
-  // "PhoneBox - actualizar fork" task updates this copy instead (/api/update/apply installs nothing)
-  $('updApply').hidden = true;
+  // fork patch: the button never installs upstream's build (it would drop the fork's patches); it starts the
+  // "PhoneBox - actualizar fork" task, which rebases the patches on the newest release, builds and installs. Always there,
+  // since it also installs patches that are not installed yet; the header one only when a new release is out.
+  $('updApply').hidden = false;
+  // and no "install new releases automatically": that would install upstream's build
+  document.querySelector('[data-bind="updates.auto"]')?.closest('.row')?.setAttribute('hidden', '');
+  $('updApply').textContent = 'Actualizar (upstream + mis parches)';
   // the same update, in the header: it is the one thing on this page that changes the agent itself
   const top = $('updTop'), busy = !!s.state && s.state !== 'idle' && s.state !== 'checking';
-  top.hidden = true;
+  top.hidden = !(agentUpdate || s.appUpdate);
   top.disabled = busy;
-  const label = busy ? t('s.updTop.busy') : t('s.updTop', { v: s.latest });
+  const label = `Actualizar a ${s.latest} con mis parches`;
   top.replaceChildren(icon('download', 'm'), h('span', { class: 'lbl' }, label));
   top.setAttribute('aria-label', label);
   top.title = [agentUpdate && `${t('s.adv.agent')}: ${s.agentVersion} → ${s.latest}`,
@@ -6145,24 +6149,13 @@ $('updTop').onclick = () => {
   if (!$('save').disabled) { toast(t('s.js.saveFirst'), true); return; }
   $('updApply').onclick();
 };
-let updateRun = 0; // a newer click's wait owns the toast
+// fork patch: the agent starts the fork's update task and answers at once; the task stops and restarts the agent while it
+// installs, and says how it went in a Windows notification
 $('updApply').onclick = async () => {
-  const run = ++updateRun;
-  await fetch('/api/update/apply', { method: 'POST' });
-  toast(t('s.js.updating'));
-  // why nothing was installed: the card is far down General, and the header button is on every section. Apply answers
-  // before the run is over, and an earlier failure stays in status.error until a retry succeeds, so wait for the end.
-  // No limit on a run that is still going: every download and install in it has its own time limit, so it ends. Only an
-  // agent that stays unreachable (it did not come back after a restart) ends the wait.
-  for (let misses = 0; misses < 30;) {
-    await new Promise((r) => setTimeout(r, 1000));
-    let status;
-    try { ({ status } = await (await fetch('/api/update')).json()); misses = 0; } catch (_) { misses++; continue; } // the agent is restarting
-    if (status.state !== 'idle' && status.state !== 'restarting') continue;
-    await loadInfo();
-    if (status.error && run === updateRun) toast(status.error, true);
-    return;
-  }
+  if (!$('save').disabled) { toast(t('s.js.saveFirst'), true); return; }
+  let res;
+  try { res = await (await fetch('/api/update/apply', { method: 'POST' })).json(); } catch (_) { res = { error: 'El agente no respondió.' }; }
+  toast(res.error || res.message, !!res.error);
 };
 // Release notes Markdown (#1090): lists, paragraphs, headings, bold, italic, code and links. The notes come from
 // GitHub, so everything is built from text nodes, and only https addresses become links.

@@ -434,8 +434,29 @@ app.MapGet("/api/update/changelog", async (UpdateService upd, HttpRequest req, C
         ? Results.Json(changelog)
         : Results.Json(new { error = "Could not read the release notes from GitHub." }, statusCode: StatusCodes.Status502BadGateway));
 // Fork patch: an upstream release would replace this build and drop the fork's own patches. Updates come from the daily
-// "PhoneBox - actualizar fork" task (tools/fork-autoupdate.ps1), which rebases the patches first; this route installs nothing.
-app.MapPost("/api/update/apply", () => Results.Json(new { error = "Esta versión tiene tus parches: se actualiza sola con la tarea \"PhoneBox - actualizar fork\"." }, statusCode: StatusCodes.Status409Conflict));
+// "PhoneBox - actualizar fork" task (tools/fork-autoupdate.ps1), which rebases the patches first: this route starts that task
+// (the agent itself is stopped and started again by it) and leaves a note so the task says so even when nothing is new.
+app.MapPost("/api/update/apply", () =>
+{
+    try
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneBox", "autoupdate");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "manual-request"), DateTime.Now.ToString("s"));
+        var psi = new System.Diagnostics.ProcessStartInfo("schtasks.exe", "/Run /TN \"PhoneBox - actualizar fork\"")
+        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit(10000);
+        if (p.ExitCode != 0)
+            return Results.Json(new { error = "No pude lanzar la tarea \"PhoneBox - actualizar fork\": " + err.Trim() }, statusCode: StatusCodes.Status500InternalServerError);
+        return Results.Json(new { ok = true, message = "Actualizando con upstream y tus parches. Tarda unos minutos y el panel se reinicia; te aviso con una notificación de Windows." });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { error = "No pude lanzar la actualización: " + ex.Message }, statusCode: StatusCodes.Status500InternalServerError);
+    }
+});
 // The phone app updating itself over the paired link (#1274); see UpdateService.PhoneApkResult.
 app.MapGet("/api/app/apk", (HttpRequest req, UpdateService upd) => UpdateService.PhoneApkResult(req, upd));
 
