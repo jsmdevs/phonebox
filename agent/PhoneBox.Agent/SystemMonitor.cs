@@ -457,6 +457,7 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
 #else
 #pragma warning disable CS0162
         var failures = 0;
+        var lhmStarted = Stopwatch.GetTimestamp();
         int? previousPort = null;
         while (!ct.IsCancellationRequested)
         {
@@ -493,7 +494,7 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch
             {
-                (var clear, delay) = LhmFailed(ref failures);
+                (var clear, delay) = LhmFailed(ref failures, Stopwatch.GetElapsedTime(lhmStarted) < LhmStartupWindow);
                 if (clear) ClearLhmReadings("unavailable");
             }
             await Task.Delay(delay, ct);
@@ -521,8 +522,13 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
     /// After a failed LibreHardwareMonitor read: a slow answer now and then keeps the last values and asks again soon;
     /// <see cref="LhmKeepFailures"/> failures in a row (it isn't running) clear them and wait 30 s before the next try.
     /// </summary>
-    internal static (bool Clear, TimeSpan Delay) LhmFailed(ref int failures) =>
-        ++failures >= LhmKeepFailures ? (true, TimeSpan.FromSeconds(30)) : (false, TimeSpan.FromSeconds(2));
+    /// <remarks>Fork: while the agent is <paramref name="starting"/> (its first minutes after logon, when LibreHardwareMonitor
+    /// may still be opening) it keeps asking every 2 s, so the CPU temperature shows up as soon as the web server answers.</remarks>
+    internal static (bool Clear, TimeSpan Delay) LhmFailed(ref int failures, bool starting = false) =>
+        ++failures >= LhmKeepFailures ? (true, TimeSpan.FromSeconds(starting ? 2 : 30)) : (false, TimeSpan.FromSeconds(2));
+
+    /// <summary>Fork: how long after the agent starts a missing LibreHardwareMonitor is still retried every 2 s.</summary>
+    internal static readonly TimeSpan LhmStartupWindow = TimeSpan.FromMinutes(3);
 
     internal const int LhmKeepFailures = 3;
 

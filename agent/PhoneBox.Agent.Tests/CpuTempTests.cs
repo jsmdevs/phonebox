@@ -137,4 +137,15 @@ public sealed class CpuTempTests
         Assert.Equal((true, TimeSpan.FromSeconds(30)), SystemMonitor.LhmFailed(ref failures));
         Assert.Equal((true, TimeSpan.FromSeconds(30)), SystemMonitor.LhmFailed(ref failures));
     }
+
+    [Fact]
+    public void RightAfterLogonAMissingLibreHardwareMonitorIsRetriedEveryTwoSeconds()
+    {
+        // fork: the agent may start before LibreHardwareMonitor's web server is up
+        var failures = 0;
+        for (var i = 0; i < SystemMonitor.LhmKeepFailures - 1; i++)
+            Assert.Equal((false, TimeSpan.FromSeconds(2)), SystemMonitor.LhmFailed(ref failures, starting: true));
+        Assert.Equal((true, TimeSpan.FromSeconds(2)), SystemMonitor.LhmFailed(ref failures, starting: true));
+        Assert.Equal((true, TimeSpan.FromSeconds(30)), SystemMonitor.LhmFailed(ref failures, starting: false));
+    }
 }
