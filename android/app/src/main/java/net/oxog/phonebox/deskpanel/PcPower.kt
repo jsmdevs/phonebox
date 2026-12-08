@@ -78,7 +78,7 @@ class PcPower(private val context: Context, private val link: AgentLink, private
                 else -> throw TuyaError("unknown action")
             }
         } catch (e: Exception) {
-            answer.put("ok", false).put("error", if (e is TuyaError) e.message else if (e is java.io.IOException) "no connection" else "error")
+            answer.put("ok", false).put("error", if (e is TuyaError) e.message else "${e.javaClass.simpleName}: ${e.message ?: ""}".take(200))
         }
         deliver(answer.toString())
     }
