@@ -631,6 +631,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
               <strong id="lhmStatus" role="status"></strong>
               <span id="lhmSetup"></span>
             </p>
+            <p class="hint" id="lhmFork"><span id="lhmForkText" data-i18n="s.lhm.forkInstall">Your fork can install it for you and start it with Windows: in the PhoneBox folder run</span> <code>.\scripts\install.ps1 -CpuSensors</code></p>
             <div class="field" style="max-width:160px">
               <label for="lhmPort" data-i18n="s.lhm.port">Port</label>
               <input id="lhmPort" type="number" min="1" max="65535" required data-bind="libreHardwareMonitorPort">
@@ -6800,6 +6801,7 @@ function bindIndex() {
 const FORK_FEATURES = new Set(["display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region"]);
 const UPSTREAM_SEED = new Set(["bambu.enabled", "batteries.corsair", "bridge.clipboard", "bridge.copyCodes", "bridge.notifications", "charge.reminderAutoDismiss", "charge.reminders", "claude.answerQuestions", "claude.replyOnStop", "claude.typedAnswers", "display.approvalSound", "display.approvalTone", "display.controlsSide", "display.eInk", "display.finishToastSec", "display.finishTone", "display.noShadows", "display.notifySound", "display.notifyTone", "display.rotationSec", "display.standby", "display.standbyGraceSec", "display.weekStart", "display.widgetFill", "gentleShell.phoneApprovals", "gentleShell.sessions", "gentleShell.shareSessionTitles", "ignoredDeviceSerials", "klipper.enabled", "libreHardwareMonitorPort", "llamaSwap.refreshSeconds", "llamaSwap.url", "mqtt.caFile", "mqtt.cleanSession", "mqtt.clientId", "mqtt.enabled", "mqtt.host", "mqtt.keepAliveSec", "mqtt.pinnedFingerprint", "mqtt.port", "mqtt.tls", "mqtt.transport", "mqtt.username", "mqtt.webSocketPath", "mqtt.willPayload", "mqtt.willRetain", "mqtt.willTopic", "night.torch", "night.torchMin", "nvidiaSmi", "octoPrint.enabled", "pi.phoneApprovals", "pi.sessions", "pi.shareSessionTitles", "slack.enabled", "stocks", "vibe.phoneApprovals", "vibe.sessions", "vibe.shareSessionTitles", "vibe.timeoutSec", "websites.enabled", "websites.everySec", "workBuddy.alwaysAllow", "workBuddy.alwaysCountdownSec", "workBuddy.onlyWhenAway", "workBuddy.phoneApprovals", "workBuddy.progressDetail", "workBuddy.sessions", "workBuddy.shareSessionTitles", "workBuddy.showProgress", "workBuddy.showUsage", "workBuddy.timeoutSec"]);
 const NEW_KEY = 'pb-new-seen';
+const FORK_CPU_SENSORS = 'fork:cpuSensors'; // fork: the CPU sensors line under LibreHardwareMonitor (layout page)
 let newSeen = null, newOpen = '';
 const cardBinds = (card) => [...card.querySelectorAll('[data-bind]')].map((e) => e.dataset.bind);
 function loadNewSeen() {
@@ -6850,11 +6852,24 @@ function renderNewBadges() {
     }
   }
   for (const area of areas) document.querySelector(`#idx-toggle-${CSS.escape(area)}`)?.append(h('span', { class: 'new-pill dot', title: t('s.new.badge') }));
+  if (!newSeen.slugs.has(FORK_CPU_SENSORS)) $('lhmFork')?.append(newPill('fork'));
 }
+// Fork: the CPU sensors line under LibreHardwareMonitor lives in the layout page, not in a settings card, so its pill
+// goes once that page has been open and you move on (or leave).
+let cpuSensorsShown = false;
+function markCpuSensorsSeen() {
+  if (!cpuSensorsShown || !newSeen || newSeen.slugs.has(FORK_CPU_SENSORS)) return;
+  newSeen.slugs.add(FORK_CPU_SENSORS);
+  try { localStorage.setItem(NEW_KEY, JSON.stringify({ binds: [...newSeen.binds], slugs: [...newSeen.slugs] })); } catch (_) {}
+}
+window.addEventListener('pagehide', markCpuSensorsSeen);
 /** The card you were on loses its pills once you open another one (or leave the page). */
 function trackNewSeen() {
   const r = currentRoute();
   const open = !r.legacy && r.area !== 'layout' ? r.slug : '';
+  const lhmVisible = r.area === 'layout' && !$('lhmHelp')?.hidden;
+  if (cpuSensorsShown && !lhmVisible) { markCpuSensorsSeen(); renderNewBadges(); }
+  cpuSensorsShown = lhmVisible;
   if (newOpen && newOpen !== open) { markNewSeen(newOpen); renderNewBadges(); }
   newOpen = open;
 }

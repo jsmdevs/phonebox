@@ -9,16 +9,22 @@
   4. Optionally installs the panel APK on the connected phone: the newest of dist\ and the last build, rebuilt
      first when the app's sources are newer (or with -BuildApk).
   5. Starts the agent (it lives in the system tray).
+  6. Fork: CPU temperature and power. With -CpuSensors it installs (or repairs) LibreHardwareMonitor through
+     scripts\install-cpu-sensors.ps1; run by hand without it, it asks once. Called from another script (the daily
+     fork update) or non-interactively it never asks: it only reports whether the sensors answer.
 
 .EXAMPLE
   .\scripts\install.ps1                 # agent only
   .\scripts\install.ps1 -Apk -Autostart # agent + phone app + start with Windows
+  .\scripts\install.ps1 -CpuSensors     # fork: also CPU temperature/power (LibreHardwareMonitor, asks for admin)
 #>
 param(
     [switch]$Apk,        # also install the Android panel on the connected phone
     [switch]$BuildApk,   # with -Apk: always build the APK first
     [switch]$Autostart,  # start the agent with Windows
-    [string]$Serial      # phone serial when several devices are connected
+    [string]$Serial,     # phone serial when several devices are connected
+    [switch]$CpuSensors, # fork: install or repair LibreHardwareMonitor for CPU temperature/power, without asking
+    [switch]$NoCpuSensors # fork: skip the CPU sensors step
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -88,6 +94,36 @@ if (-not $launchError) {
     Start-Sleep 2
     try { Invoke-RestMethod http://127.0.0.1:8765/api/info -TimeoutSec 5 | Out-Null; Write-Host 'PhoneBox is running. Settings: http://127.0.0.1:8765  (or the tray icon)' }
     catch { Write-Warning "The agent did not respond; see $env:LOCALAPPDATA\PhoneBox\agent.log" }
+}
+
+# Fork: CPU temperature and power come from LibreHardwareMonitor on Windows. A failure here never stops the install.
+$cpuSensorScript = Join-Path $PSScriptRoot 'install-cpu-sensors.ps1'
+if (-not $NoCpuSensors -and (Test-Path -LiteralPath $cpuSensorScript)) {
+    try {
+        $declined = Join-Path $env:LOCALAPPDATA 'PhoneBox\cpu-sensors-declined'
+        # asked only when a person ran this script directly: never from the hidden daily update task or another script
+        $byHand = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and
+            -not ([Environment]::GetCommandLineArgs() -match '^-(NonI|WindowStyle$|w$)') -and
+            -not @(Get-PSCallStack | Select-Object -Skip 1 | Where-Object { $_.ScriptName -and $_.ScriptName -ne $PSCommandPath }).Count
+        $sensorState = & $cpuSensorScript -Status
+        if ($CpuSensors) { & $cpuSensorScript }
+        elseif ($sensorState.Installed) {
+            if ($sensorState.Responding) { Write-Host '==> CPU sensors: LibreHardwareMonitor is answering' }
+            else { Write-Warning 'CPU sensors: LibreHardwareMonitor is installed but not answering. Repair: .\scripts\install.ps1 -CpuSensors' }
+        } elseif ($byHand -and -not (Test-Path -LiteralPath $declined)) {
+            Write-Host ''
+            Write-Host 'Sensores de CPU: PhoneBox puede mostrar la temperatura y los watts del procesador si instala'
+            Write-Host 'LibreHardwareMonitor y su driver PawnIO (pide permiso de administrador, arranca solo al iniciar sesion).'
+            $answer = Read-Host 'Instalarlos ahora? [s/N]'
+            if ($answer -match '^\s*(s|si|y|yes)\s*$') { & $cpuSensorScript }
+            else {
+                New-Item -ItemType File -Force -Path $declined | Out-Null
+                Write-Host 'No se instalan (no se vuelve a preguntar). Para hacerlo despues: .\scripts\install.ps1 -CpuSensors'
+            }
+        }
+    } catch {
+        Write-Warning "CPU sensors: $($_.Exception.Message)"
+    }
 }
 
 if ($Apk) {

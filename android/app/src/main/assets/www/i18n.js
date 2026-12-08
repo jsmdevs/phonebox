@@ -702,6 +702,7 @@
       's.wear.title': 'OLED rest',
       's.new.badge': 'New feature',
       's.new.forkHint': 'One of your fork\'s own features. It goes once you have opened this setting.',
+      's.lhm.forkInstall': 'Your fork can install it for you and start it with Windows: in the PhoneBox folder run',
       's.new.upstreamHint': 'New since you last looked, from a new PhoneBox version. It goes once you have opened this setting.',
       's.wear.lead': 'More protection for a panel that is on for hours while you use the PC. Each one has its own switch.',
       's.wear.rest': 'Rest the screen every so often, even while the PC is in use',
