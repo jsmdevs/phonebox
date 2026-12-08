@@ -98,6 +98,23 @@ public sealed class CpuSensorScheduleTests
     }
 
     [Fact]
+    public void RightAfterLogonAMissingLibreHardwareMonitorIsRetriedEveryTwoSeconds()
+    {
+        // fork: the agent may start before LibreHardwareMonitor's web server is up
+        var schedule = new CpuSensorSchedule();
+        for (var i = 1; i < SystemMonitor.LhmKeepFailures; i++) Assert.False(schedule.LhmFailed(Start, starting: true));
+        Assert.True(schedule.LhmFailed(Start, starting: true));
+        Assert.Equal(CpuSensorSchedule.Fast, schedule.Delay(Start, afterburnerRead: false));
+        var retry = Start + CpuSensorSchedule.Fast;
+        Assert.True(schedule.AskLhm(retry));
+        Assert.False(schedule.LhmFailed(retry, starting: true));
+        Assert.True(schedule.AskLhm(retry + CpuSensorSchedule.Fast));
+        // once the first minutes are over: every 30 s
+        Assert.False(schedule.LhmFailed(retry, starting: false));
+        Assert.Equal(CpuSensorSchedule.Slow, schedule.Delay(retry, afterburnerRead: false));
+    }
+
+    [Fact]
     public void APortChangeStartsOver()
     {
         var schedule = Down();
