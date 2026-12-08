@@ -495,7 +495,7 @@ public sealed class DisplayConfig
     public int FadeAfterH { get; set; } = 2;
     /// <summary>How much darker the panel ends up, in % (10–80).</summary>
     public int FadeLevel { get; set; } = 40;
-    /// <summary>OLED rest: count the hours on screen per day and warn once past <see cref="UsageLimitH"/>.</summary>
+    /// <summary>OLED rest: count the hours on screen and warn once the panel has been on past <see cref="UsageLimitH"/> hours without going dark (the rest only pauses that count).</summary>
     public bool UsageEnabled { get; set; }
     /// <summary>Daily limit of hours on screen (1–24).</summary>
     public int UsageLimitH { get; set; } = 8;
