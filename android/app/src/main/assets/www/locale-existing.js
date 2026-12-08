@@ -3772,6 +3772,8 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "s.oled.unreachable": "Cubrir el panel de negro cuando no se pueda contactar con la computadora",
       "s.oled.unreachableDelay": "Minutos antes de que el panel quede en negro",
       "panel.pcp.title": "Computadora",
+      "s.pcp.watch": "Avisar cuando la PC se prende con su propio botón o desde Smart Life",
+      "s.pcp.watchHint": "Mientras la PC no está conectada y el panel está abierto, el teléfono le pregunta a Smart Life cada 30 segundos. Desactivado: solo pregunta cuando la PC se desconecta, cuando tocás el botón y mientras cambia de estado.",
       "panel.pcp.on": "Encendida",
       "panel.pcp.off": "Apagada",
       "panel.pcp.stopping": "Apagando…",

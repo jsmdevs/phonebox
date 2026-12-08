@@ -189,7 +189,7 @@ public sealed class AgentConfig
         rules = Rules.Select(r => new { r.Id, r.Name, r.Enabled, r.When, r.Then }),
         charge = new { Charge.Enabled, Charge.Min, Charge.Max, Charge.Reminders, Charge.ReminderAutoDismiss },
         // fork patch: whether the phone can reach the PC's power card (the Tuya keys themselves come from /api/pcpower/link)
-        pcPower = new { configured = PcPower.Switch is not null && Tuya.AccessId is not null && Tuya.AccessSecret is not null, PcPower.Overlay },
+        pcPower = new { configured = PcPower.Switch is not null && Tuya.AccessId is not null && Tuya.AccessSecret is not null, PcPower.Overlay, PcPower.Watch },
         // OpenCode prompts: how long the Allow always button waits before it can be pressed (it saves a pattern)
         opencode = new { OpenCode.AlwaysCountdownSec },
         // the WorkBuddy switches as booleans: the phone's self-check card follows them, and ShowProgress is the
@@ -940,6 +940,9 @@ public sealed class PcPowerConfig
     public string? Switch { get; set; }
     /// <summary>When the panel is black because the PC is unreachable, a touch shows the power button for a few seconds.</summary>
     public bool Overlay { get; set; } = true;
+    /// <summary>While the PC is not connected and the panel is open, the phone asks Smart Life every 30 s, so a PC started
+    /// with its own button or from Smart Life shows up. Off: only when the PC disconnects, on a touch and during a switch.</summary>
+    public bool Watch { get; set; } = true;
 }
 
 public sealed class ChargeConfig

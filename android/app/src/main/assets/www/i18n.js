@@ -687,6 +687,8 @@
       's.oled.unreachable': 'Cover the panel with black when the computer is unreachable',
       's.oled.unreachableDelay': 'Minutes before the panel goes black',
       'panel.pcp.title': 'Computer',
+      's.pcp.watch': 'Notice when the PC is turned on with its own button or from Smart Life',
+      's.pcp.watchHint': 'While the PC is not connected and the panel is open, the phone asks Smart Life every 30 seconds. Off: it asks only when the PC disconnects, when you touch the button and while it switches.',
       'panel.pcp.on': 'On',
       'panel.pcp.off': 'Off',
       'panel.pcp.stopping': 'Shutting down…',
