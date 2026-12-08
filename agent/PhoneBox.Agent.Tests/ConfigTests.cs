@@ -301,6 +301,8 @@ public class ConfigTests
         Assert.Equal("clock", Load("""{ "display": { "restMode": "clock" } }""").Display.RestMode);
         // PC power (fork patch): the PC-off screen on by default, no card until one is chosen; blanks mean none
         Assert.True(Load("{}").PcPower.Overlay);
+        Assert.True(Load("{}").PcPower.Watch);
+        Assert.False(Load("""{ "pcPower": { "watch": false } }""").PcPower.Watch);
         Assert.Null(Load("{}").PcPower.Switch);
         Assert.Null(Load("""{ "pcPower": { "switch": "  " } }""").PcPower.Switch);
         Assert.Equal("abc/switch_1", Load("""{ "pcPower": { "switch": " abc/switch_1 ", "overlay": false } }""").PcPower.Switch);
