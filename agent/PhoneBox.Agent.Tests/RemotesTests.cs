@@ -155,6 +155,43 @@ public sealed class RemotesTests
             {"1":{"name":"Office","type":"Room","lights":["1","2"]},"2":{"name":"TV","type":"Entertainment","lights":["1"]},"3":{"name":"Empty","type":"Room","lights":[]}}
             """).RootElement, lights));
         Assert.Equal(("1", "Office", true, 50, true), (room.Id, room.Name, room.On, room.Bri, room.Color));
+        Assert.Equal(["1", "2"], room.Lights.Order());
+    }
+
+    [Fact]
+    public void HueScenesGoWithTheirRoom()
+    {
+        var groups = HueService.Groups(JsonDocument.Parse("""{"errors":[],"data":[{"id":"r-1","id_v1":"/groups/81"},{"id":"r-2"}]}""").RootElement,
+            JsonDocument.Parse("""{"errors":[{"description":"none"}]}""").RootElement);
+        var scenes = HueService.Scenes(JsonDocument.Parse("""
+            {"data":[
+             {"id":"a","id_v1":"/scenes/abc","metadata":{"name":"Relax"},"group":{"rid":"r-1"},"status":{"active":"static"},"actions":[
+               {"action":{"on":{"on":true},"color_temperature":{"mirek":447}}},{"action":{"on":{"on":true},"color_temperature":{"mirek":447}}},
+               {"action":{"on":{"on":true},"color":{"xy":{"x":0.1593,"y":0.1341}}}},{"action":{"on":{"on":false},"color":{"xy":{"x":0.7,"y":0.29}}}}]},
+             {"id":"b","id_v1":"/scenes/def","metadata":{"name":"Bright"},"group":{"rid":"r-1"},"status":{"active":"inactive"}},
+             {"id":"c","id_v1":"/scenes/ghi","metadata":{"name":"HueEssentialsEffect"},"group":{"rid":"r-1"}},
+             {"id":"d","id_v1":"/scenes/jkl","metadata":{"name":"Elsewhere"},"group":{"rid":"r-9"}},
+             {"id":"e","metadata":{"name":"No number"},"group":{"rid":"r-1"}}]}
+            """).RootElement, groups);
+        var room = Assert.Single(scenes);
+        Assert.Equal("81", room.Key);
+        Assert.Equal([("def", "Bright", false), ("abc", "Relax", true)], room.Value.Select(s => (s.Id, s.Name, s.Active)));
+        Assert.Equal(2, room.Value[1].Colors.Count);
+    }
+
+    [Theory]
+    [InlineData("light", "abc")]
+    [InlineData("room", "../lights")]
+    public async Task OnlyARoomTakesAScene(string kind, string scene)
+    {
+        var dir = Directory.CreateTempSubdirectory("phonebox-hue-").FullName;
+        try
+        {
+            var store = new ConfigStore(Path.Combine(dir, "config.json"));
+            Assert.Null(store.Save("""{"hue":{"host":"127.0.0.1","key":"k","cert":"c"}}"""));
+            Assert.Equal("unknown", (await new HueService(store).SetAsync(kind, "1", null, null, null, CancellationToken.None, scene))?.Code);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Theory]

@@ -208,7 +208,7 @@ W.hue = {
     const only = String(o.only || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
     const grid = h('div', 'huew-grid'), count = h('span', 'w-sub');
     box.append(h('div', 'w-title', o.title || t('panel.hue.title'), count), grid);
-    let data = null, failed = false, shown = '', dragging = false, quietUntil = 0, picking = null;
+    let data = null, failed = false, shown = '', dragging = false, quietUntil = 0, picking = null, open = null; // picking: the light or room whose colours show; open: the room's lights and scenes
 
     const items = () => {
       const list = (kind === 'light' ? data?.lights : data?.rooms) || [];
@@ -218,19 +218,20 @@ W.hue = {
       if (dragging || Date.now() < quietUntil) return;
       let next = null;
       try { next = await api('/hue', 'GET', 12_000); failed = false; } catch (_) { failed = true; }
-      if (next && !dragging && Date.now() >= quietUntil) data = next;
+      if (next && !dragging && Date.now() >= quietUntil && JSON.stringify(next) !== JSON.stringify(data)) data = next; // the tiles hold on to these objects
       render();
     };
-    const set = async (x, change) => {
+    const set = async (x, change, of = kind) => {
       quietUntil = Date.now() + 2500; // the bridge takes a moment to say the new state
       if ('on' in change) x.on = change.on;
       if ('bri' in change) { x.bri = change.bri; x.on = true; }
+      if (change.scene) { x.on = true; for (const s of x.scenes) s.active = s.id === change.scene; }
       if (change.look) { x.on = true; x.rgb = [...WHITES, ...COLOURS].find(([k]) => k === change.look)[1]; }
       render();
-      const error = await post(`/hue/set?kind=${kind}&id=${encodeURIComponent(x.id)}&` + new URLSearchParams(change));
+      const error = await post(`/hue/set?kind=${of}&id=${encodeURIComponent(x.id)}&` + new URLSearchParams(change));
       if (error) { toast(error, 'err', '', 5); quietUntil = 0; load(); }
     };
-    const tile = (x) => {
+    const tile = (x, of = kind) => {
       const dim = x.dims && x.reachable;
       const value = h('span', 'huew-val', !x.reachable ? t('panel.hue.gone') : x.on ? x.bri + ' %' : t('panel.hue.off'));
       const e = h('div', 'huew-tile' + (x.on ? ' on' : '') + (x.reachable ? '' : ' gone'));
@@ -238,7 +239,7 @@ W.hue = {
       const main = h('button', 'huew-main', icon('lightbulb'), h('span', 'huew-name', x.name), value);
       main.type = 'button'; main.disabled = !x.reachable;
       main.setAttribute('aria-pressed', String(x.on));
-      main.onclick = () => { haptic(); set(x, { on: !x.on }); };
+      main.onclick = () => { haptic(); set(x, { on: !x.on }, of); };
       e.append(main);
       if (dim) {
         const slide = h('input', 'huew-slide'); slide.type = 'range'; slide.min = 1; slide.max = 100; slide.value = x.bri;
@@ -246,23 +247,49 @@ W.hue = {
         slide.style.setProperty('--p', x.bri + '%');
         slide.onpointerdown = () => { dragging = true; };
         slide.oninput = () => { dragging = true; value.textContent = slide.value + ' %'; slide.style.setProperty('--p', slide.value + '%'); };
-        slide.onchange = () => { dragging = false; set(x, { bri: +slide.value }); };
+        slide.onchange = () => { dragging = false; set(x, { bri: +slide.value }, of); };
         slide.onpointerup = slide.onpointercancel = () => { setTimeout(() => { dragging = false; }, 0); };
         e.append(slide);
       }
       if (x.reachable && o.colours !== false && (x.color || x.ct)) {
         const p = h('button', 'huew-pal', icon('palette')); p.type = 'button';
         p.setAttribute('aria-label', `${x.name}: ${t('panel.hue.colour')}`);
-        p.onclick = () => { haptic(); picking = x.id; render(); };
+        p.onclick = () => { haptic(); picking = { of, id: x.id }; render(); };
         e.append(p);
+      }
+      if (of === 'room' && x.lights?.length && open !== x.id) {
+        const n = x.lights.length, scene = x.scenes?.find((s) => s.active);
+        const more = h('button', 'huew-more', h('span', null, h('b', null, t(n === 1 ? 'panel.hue.light1' : 'panel.hue.lightsN', { n })), scene && x.on ? ' · ' + scene.name : ''), icon('chevron-right'));
+        more.type = 'button';
+        more.setAttribute('aria-label', `${x.name}: ${t('panel.hue.open')}`);
+        more.onclick = () => { haptic(); open = x.id; render(); };
+        e.append(more);
       }
       return e;
     };
-    const picker = (x) => {
+    /** One room opened: its lights and its scenes. */
+    const room = (x) => {
+      const back = h('button', 'huew-back', icon('chevron-right')); back.type = 'button';
+      back.setAttribute('aria-label', t('panel.hue.back'));
+      back.onclick = () => { haptic(); open = null; render(); };
+      const lights = x.lights.map((id) => data.lights.find((l) => l.id === id)).filter(Boolean);
+      const scenes = (x.scenes || []).map((s) => {
+        const dot = h('i'), [a = '#3a3f47', ...rest] = s.colors;
+        dot.style.background = rest.length ? `linear-gradient(135deg, ${[a, ...rest].join(', ')})` : a;
+        const b = h('button', 'huew-scene' + (s.active && x.on ? ' on' : ''), dot, h('b', null, s.name)); b.type = 'button';
+        b.onclick = () => { haptic(); set(x, { scene: s.id }, 'room'); };
+        return b;
+      });
+      return h('div', 'huew-room', h('div', 'huew-head', back, tile(x, 'room')),
+        h('div', 'huew-cols',
+          h('div', 'huew-col', h('div', 'huew-cap', t('panel.hue.title')), h('div', 'huew-list huew-lights', ...lights.map((l) => tile(l, 'light')))),
+          h('div', 'huew-col', h('div', 'huew-cap', t('panel.hue.scenes')), h('div', 'huew-list huew-scenes', ...(scenes.length ? scenes : [h('div', 'huew-none', t('panel.hue.noScenes'))])))));
+    };
+    const picker = (x, of) => {
       const dots = [...(x.ct || x.color ? WHITES : []), ...(x.color ? COLOURS : [])].map(([look, col]) => {
         const b = h('button', 'huew-dot'); b.type = 'button'; b.style.background = col;
         b.setAttribute('aria-label', t('panel.hue.look.' + look));
-        b.onclick = () => { haptic(); picking = null; set(x, { look }); };
+        b.onclick = () => { haptic(); picking = null; set(x, { look }, of); };
         return b;
       });
       const close = h('button', 'huew-close', '×'); close.type = 'button';
@@ -272,18 +299,24 @@ W.hue = {
     };
     function render() {
       if (dragging) return;
-      const list = items(), key = JSON.stringify([list, picking, failed, data?.configured, data?.error]);
+      const list = items(), key = JSON.stringify([list, open && data?.lights, picking, open, failed, data?.configured, data?.error]);
       if (key === shown) return;
       shown = key;
-      const pick = picking && list.find((x) => x.id === picking);
+      const pick = picking && (picking.of === 'light' ? data?.lights : data?.rooms)?.find((x) => x.id === picking.id);
+      const opened = open && list.find((x) => x.id === open);
+      const scrolls = [...grid.querySelectorAll('.huew-list')].map((e) => e.scrollTop);
       const lit = list.filter((x) => x.on).length;
       count.textContent = list.length ? t('panel.hue.count', { n: lit, all: list.length }) : '';
       const note = !data ? t(failed ? 'panel.pcNoAnswer' : 'w.loading') : !data.configured ? t('panel.hue.unset')
         : data.error ? (data.code ? t('panel.rem.err.hue_' + data.code) : data.error) : !list.length ? t('panel.hue.none') : '';
       grid.classList.toggle('picking', !!pick);
+      grid.classList.toggle('opened', !note && !pick && !!opened);
+      grid.classList.toggle('rooms', kind === 'room');
+      box.classList.toggle('huew-in', !note && !pick && !!opened);
       if (note) grid.replaceChildren(h('div', 'empty', note));
-      else if (pick) grid.replaceChildren(picker(pick));
-      else grid.replaceChildren(...list.map(tile));
+      else if (pick) grid.replaceChildren(picker(pick, picking.of));
+      else if (opened) { grid.replaceChildren(room(opened)); grid.querySelectorAll('.huew-list').forEach((e, i) => { e.scrollTop = scrolls[i] || 0; }); }
+      else grid.replaceChildren(...list.map((x) => tile(x)));
     }
     render();
     const tick = every(4000, load);
