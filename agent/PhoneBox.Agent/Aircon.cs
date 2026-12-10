@@ -11,12 +11,15 @@ public sealed class AirconConfig
     public string Provider { get; set; } = "broadlink";
     public string? Host { get; set; }
     public string? Mac { get; set; }
+    /// <summary>"tcl112": the agent builds the signals itself and the widget controls everything; null: the learned codes.</summary>
+    public string? Protocol { get; set; }
     public List<AirconCode> Codes { get; set; } = [];
 
     internal static AirconConfig Normalize(AirconConfig? c)
     {
         c ??= new();
         c.Provider = "broadlink";
+        c.Protocol = c.Protocol == "tcl112" ? "tcl112" : null;
         c.Host = string.IsNullOrWhiteSpace(c.Host) ? null : c.Host.Trim();
         c.Mac = string.IsNullOrWhiteSpace(c.Mac) ? null : c.Mac.Trim().ToLowerInvariant();
         c.Codes = (c.Codes ?? []).Where(x => x is not null && x.Tidy()).DistinctBy(x => x.Id).Take(100).ToList();
@@ -52,17 +55,23 @@ internal interface IAirconProvider
     /// <summary>The states it can put the unit in.</summary>
     IReadOnlyList<AirconCode> Codes(AgentConfig c);
     Task SendAsync(AgentConfig c, AirconCode code, CancellationToken ct);
+    /// <summary>It can put the unit in any state, not only the ones in <see cref="Codes"/>.</summary>
+    bool Full(AgentConfig c) => false;
+    Task SendStateAsync(AgentConfig c, AirconState order, CancellationToken ct) => throw new NotSupportedException();
     /// <summary>The unit's state where the provider keeps one; null for plain infrared, which is one-way.</summary>
     Task<AirconState?> ReadAsync(AgentConfig c, CancellationToken ct) => Task.FromResult<AirconState?>(null);
 }
 
 /// <param name="At">Unix milliseconds.</param>
-public sealed record AirconState(string Mode, int? Temp, long At);
+public sealed record AirconState(string Mode, int? Temp, long At, string? Fan = null, bool Eco = false, bool SwingV = false, bool SwingH = false);
 
 internal sealed class BroadlinkAircon(Broadlink remote) : IAirconProvider
 {
     public string Id => "broadlink";
-    public bool Configured(AgentConfig c) => c.Aircon.Host is not null && c.Aircon.Codes.Count > 0;
+    public bool Configured(AgentConfig c) => c.Aircon.Host is not null && (Full(c) || c.Aircon.Codes.Count > 0);
+    public bool Full(AgentConfig c) => c.Aircon.Protocol == "tcl112";
+    public Task SendStateAsync(AgentConfig c, AirconState order, CancellationToken ct) =>
+        remote.SendAsync(c.Aircon.Host!, c.Aircon.Mac, Tcl112.Broadlink(order), ct);
     public IReadOnlyList<AirconCode> Codes(AgentConfig c) => c.Aircon.Codes;
     public Task SendAsync(AgentConfig c, AirconCode code, CancellationToken ct) =>
         remote.SendAsync(c.Aircon.Host!, c.Aircon.Mac, Convert.FromBase64String(code.Data), ct);
@@ -119,6 +128,7 @@ internal sealed class AirconService
             try { reported = await _provider.ReadAsync(c, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { _log.LogWarning("air conditioner: {Msg}", ex.Message); }
         return new { configured = ready, provider = _provider.Id, reported = reported is not null, last = reported ?? Last(),
+            full = _provider.Full(c) ? new { modes = Tcl112.Modes, fans = Tcl112.Fans, min = Tcl112.MinTemp, max = Tcl112.MaxTemp } : null,
             codes = _provider.Codes(c).Select(x => new { x.Id, x.Mode, x.Temp }) };
     }
 
@@ -130,6 +140,17 @@ internal sealed class AirconService
         try { await _provider.SendAsync(c, code, ct); }
         catch (BroadlinkException ex) { return (ex.Code, ex.Message); }
         Remember(new(code.Mode, code.Temp, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        return null;
+    }
+
+    /// <summary>Puts the unit in a whole state. Null when it was sent; otherwise why not.</summary>
+    public async Task<(string Code, string Message)?> SendStateAsync(AirconState order, CancellationToken ct)
+    {
+        var c = _config.Get();
+        if (!_provider.Configured(c) || !_provider.Full(c) || Tcl112.Tidy(order) is not { } tidy) return ("unknown", "The air conditioner does not take this order");
+        try { await _provider.SendStateAsync(c, tidy, ct); }
+        catch (BroadlinkException ex) { return (ex.Code, ex.Message); }
+        Remember(tidy with { At = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
         return null;
     }
 
@@ -151,8 +172,8 @@ internal static class ClimateApi
     {
         // the widgets (also over Wi-Fi: Lan.cs)
         app.MapGet("/api/aircon", async (AirconService ac, CancellationToken ct) => Results.Json(await ac.StateAsync(ct)));
-        app.MapPost("/api/aircon/send", async (string? id, AirconService ac, CancellationToken ct) =>
-            await ac.SendAsync(id, ct) is { } e ? Results.Json(new { code = e.Code, error = e.Message }, statusCode: 502) : Results.Json(new { ok = true }));
+        app.MapPost("/api/aircon/send", async (string? id, string? mode, int? temp, string? fan, bool? eco, bool? swingV, bool? swingH, AirconService ac, CancellationToken ct) =>
+            await (mode is null ? ac.SendAsync(id, ct) : ac.SendStateAsync(new(mode, temp, 0, fan, eco == true, swingV == true, swingH == true), ct)) is { } e ? Results.Json(new { code = e.Code, error = e.Message }, statusCode: 502) : Results.Json(new { ok = true }));
         app.MapGet("/api/room", async (RoomSensor room) => Results.Json(await room.ReadAsync()));
         // Settings (this computer only)
         app.MapPost("/api/aircon/find", async (AirconService ac, CancellationToken ct) => Results.Json(new { devices = await ac.DiscoverAsync(ct) }));

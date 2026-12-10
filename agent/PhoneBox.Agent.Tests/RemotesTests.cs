@@ -67,6 +67,64 @@ public sealed class RemotesTests
         finally { Directory.Delete(dir, true); }
     }
 
+    // what the remote of a TCL TACA-3300FCSA sends, from byte 3 on
+    [Theory]
+    [InlineData("cool", 17, "auto", false, false, false, "0200402000030000000088", "010024030e0000000080ca")]
+    [InlineData("cool", 18, "auto", false, false, false, "0200402000030000000088", "010024030d0000000080c9")]
+    [InlineData("dry", null, "low", false, false, false, "02004040000300000000a8", "01002402080200000080c5")]
+    [InlineData("fan", null, "auto", false, false, false, "0200402000030000000088", "01002407080000000080c8")]
+    [InlineData("auto", null, "auto", false, false, false, "0200402000030000000088", "01002408030000000080c4")]
+    [InlineData("heat", 22, "high", false, true, true, "020040c0980300000000c0", "01002401093d0000008808")]
+    [InlineData("cool", 17, "low", false, false, false, "02004040000300000000a8", "010024030e0200000080cc")]
+    [InlineData("cool", 17, "med", false, false, false, "02004080000300000000e8", "010024030e0300000080cd")]
+    [InlineData("cool", 17, "high", false, false, false, "020040c000030000000028", "010024030e0500000080cf")]
+    [InlineData("cool", 17, "turbo", false, false, false, "020040c000030000000028", "010024430e05000000800f")]
+    [InlineData("cool", 17, "mute", false, false, false, "02006040000300000000c8", "010024030e0200000080cc")]
+    [InlineData("cool", 17, "mute", true, false, false, "02006040000300000000c8", "0100a4030e02000000804c")]
+    [InlineData("cool", 17, "mute", false, false, true, "0200604090030000000058", "010024030e0200000088d4")]
+    public void TclOrdersAreTheRemotesOwn(string mode, int? temp, string fan, bool eco, bool v, bool h, string details, string state)
+    {
+        var m = Tcl112.Messages(Tcl112.Tidy(new(mode, temp, 0, fan, eco, v, h))!);
+        Assert.Equal(["23CB26" + details.Replace(" ", "").ToUpperInvariant(), "23CB26" + state.Replace(" ", "").ToUpperInvariant()], m.Select(Convert.ToHexString));
+    }
+
+    [Fact]
+    public void ATclSignalIsWellFormed()
+    {
+        Assert.Equal(0x20, Tcl112.Messages(new("off", null, 0))[1][5]); // off
+        var ir = Tcl112.Broadlink(new("cool", 24, 0, "auto"));
+        Assert.Equal(0x26, ir[0]);
+        Assert.Equal(ir.Length - 4, ir[2] | ir[3] << 8);
+        int pulses = 0;
+        for (var i = 4; i < ir.Length; pulses++) i += ir[i] == 0 ? 3 : 1;
+        Assert.Equal(456, pulses); // as the real remote's
+        Assert.Null(Tcl112.Tidy(new("cool", 40, 0)));
+        Assert.Null(Tcl112.Tidy(new("jet", 24, 0)));
+        Assert.Equal(new AirconState("dry", null, 0, "low"), Tcl112.Tidy(new("dry", 24, 0, "turbo", true)));
+    }
+
+    [Fact]
+    public async Task AWholeStateIsSentAndRemembered()
+    {
+        using var rm = new FakeRemote();
+        var dir = Directory.CreateTempSubdirectory("phonebox-aircon-").FullName;
+        try
+        {
+            var store = new ConfigStore(Path.Combine(dir, "config.json"));
+            Assert.Null(store.Save("""{"aircon":{"host":"127.0.0.1","protocol":"tcl112"}}"""));
+            AirconService Service() => new(store, NullLogger<AirconService>.Instance, new Broadlink(rm.Port));
+            var order = new AirconState("cool", 23, 0, "med", true, true);
+            Assert.Null(await Service().SendStateAsync(order, CancellationToken.None));
+            Assert.Equal(Tcl112.Broadlink(order), rm.Sent.Single().Take(Tcl112.Broadlink(order).Length));
+            Assert.Equal("unknown", (await Service().SendStateAsync(order with { Temp = 99 }, CancellationToken.None))?.Code);
+            var state = JsonSerializer.SerializeToElement(await Service().StateAsync(CancellationToken.None));
+            Assert.True(state.GetProperty("configured").GetBoolean());
+            Assert.Equal("med", state.GetProperty("last").GetProperty("Fan").GetString());
+            Assert.True(state.GetProperty("last").GetProperty("SwingV").GetBoolean());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)] // a project without the shadow service
