@@ -223,28 +223,8 @@ try {
         throw "Tenes cambios sin commitear en $StackBranch; commitealos o guardalos antes de actualizar."
     }
 
-    # ---------------------------------------------------------------- backup
-    $day = Get-Date -Format 'yyyyMMdd-HHmm'
-    $oldBase = GitQ merge-base $oldTip upstream/main
-    if (-not $Rehearse) {
-        Log '==> Backup'
-        GitOk branch -f "backup/$day-$StackBranch" $oldTip | Out-Null
-        $mainTip = GitQ rev-parse --verify -q refs/heads/main
-        if ($mainTip) { GitOk branch -f "backup/$day-main" $mainTip | Out-Null }
-        $bk = Join-Path $BackupRoot "$day-autoupdate-$tag"
-        New-Item -ItemType Directory -Force -Path $bk | Out-Null
-        Copy-Item (Join-Path $env:APPDATA 'PhoneBox') (Join-Path $bk 'PhoneBox-config') -Recurse -Force
-        Copy-Item (Join-Path $env:LOCALAPPDATA 'PhoneBox\app') (Join-Path $bk 'app') -Recurse -Force
-        $ks = Join-Path $env:USERPROFILE '.android\debug.keystore'
-        if (Test-Path $ks) { Copy-Item $ks $bk }
-        $apkPath = ((Adb shell pm path $Package) | Select-String '^package:(.+)$' | Select-Object -First 1).Matches.Groups[1].Value
-        if ($apkPath) { Adb pull $apkPath.Trim() (Join-Path $bk 'PhoneBox-instalado.apk') | Out-Null }
-        $before = PhoneApp
-        $agentBefore = AgentVersion
-        Log "Backup en $bk (agente $agentBefore, app del telefono $($before.Version)). Contiene secretos: no lo compartas."
-    }
-
     # ---------------------------------------------------------------- rebase en una copia aparte
+    $oldBase = GitQ merge-base $oldTip upstream/main
     $wt = Join-Path $WorkRoot "work-$stamp"
     Log "==> Copia de trabajo en $wt"
     GitOk worktree add --detach $wt $oldTip | Out-Null
@@ -280,6 +260,27 @@ try {
     Log "Compilado: agente $wantAgent, app $wantApp"
 
     if ($Rehearse) { Log "ENSAYO OK: $tag + tus parches rebasea, pasa los tests y compila. No se instalo ni se subio nada."; return }
+
+    # ---------------------------------------------------------------- backup (recien ahora: un conflicto, un test o un build que falla no dejan una copia por corrida)
+    $script:GitDir = $RepoDir
+    $day = Get-Date -Format 'yyyyMMdd-HHmm'
+    if (-not $Rehearse) {
+        Log '==> Backup'
+        GitOk branch -f "backup/$day-$StackBranch" $oldTip | Out-Null
+        $mainTip = GitQ rev-parse --verify -q refs/heads/main
+        if ($mainTip) { GitOk branch -f "backup/$day-main" $mainTip | Out-Null }
+        $bk = Join-Path $BackupRoot "$day-autoupdate-$tag"
+        New-Item -ItemType Directory -Force -Path $bk | Out-Null
+        Copy-Item (Join-Path $env:APPDATA 'PhoneBox') (Join-Path $bk 'PhoneBox-config') -Recurse -Force
+        Copy-Item (Join-Path $env:LOCALAPPDATA 'PhoneBox\app') (Join-Path $bk 'app') -Recurse -Force
+        $ks = Join-Path $env:USERPROFILE '.android\debug.keystore'
+        if (Test-Path $ks) { Copy-Item $ks $bk }
+        $apkPath = ((Adb shell pm path $Package) | Select-String '^package:(.+)$' | Select-Object -First 1).Matches.Groups[1].Value
+        if ($apkPath) { Adb pull $apkPath.Trim() (Join-Path $bk 'PhoneBox-instalado.apk') | Out-Null }
+        $before = PhoneApp
+        $agentBefore = AgentVersion
+        Log "Backup en $bk (agente $agentBefore, app del telefono $($before.Version)). Contiene secretos: no lo compartas."
+    }
 
     # ---------------------------------------------------------------- instalar y verificar
     Log '==> Instalando con scripts\install.ps1 -Apk -Autostart'
