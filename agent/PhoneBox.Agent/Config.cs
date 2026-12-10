@@ -91,6 +91,10 @@ public sealed class AgentConfig
     public TuyaConfig Tuya { get; set; } = new();
     /// <summary>Fork patch: the PC's power card in Smart Life (PC power widget and the PC-off screen).</summary>
     public PcPowerConfig PcPower { get; set; } = new();
+    /// <summary>Fork patch: the air conditioner, room sensor and Hue lights widgets.</summary>
+    public AirconConfig Aircon { get; set; } = new();
+    public RoomSensorConfig RoomSensor { get; set; } = new();
+    public HueConfig Hue { get; set; } = new();
     /// <summary>OBS Studio's WebSocket server (obs-websocket 5).</summary>
     public ObsConfig Obs { get; set; } = new();
     /// <summary>Discord desktop app (local IPC): the developer application's client id and secret (the secret never goes to the phone).</summary>
@@ -1715,6 +1719,9 @@ public sealed partial class ConfigStore(string path)
         c.Charge.TuyaSwitch = string.IsNullOrWhiteSpace(c.Charge.TuyaSwitch) ? null : c.Charge.TuyaSwitch.Trim();
         c.Tuya = TuyaConfig.Normalize(c.Tuya);
         c.PcPower ??= new();
+        c.Aircon = AirconConfig.Normalize(c.Aircon);
+        c.RoomSensor = RoomSensorConfig.Normalize(c.RoomSensor);
+        c.Hue = HueConfig.Normalize(c.Hue);
         c.PcPower.Switch = string.IsNullOrWhiteSpace(c.PcPower.Switch) ? null : c.PcPower.Switch.Trim();
         c.Charge.Entity = string.IsNullOrWhiteSpace(c.Charge.Entity) ? null : c.Charge.Entity.Trim();
 

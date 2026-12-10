@@ -132,6 +132,9 @@ builder.Services.AddSingleton<ApprovalStore>();
 builder.Services.AddSingleton<CopilotApprovals>();
 builder.Services.AddSingleton<HomeAssistant>();
 builder.Services.AddSingleton<TuyaCloud>();
+builder.Services.AddSingleton<AirconService>();
+builder.Services.AddSingleton<RoomSensor>();
+builder.Services.AddSingleton(sp => new HueService(sp.GetRequiredService<ConfigStore>()));
 builder.Services.AddSingleton<AppConsole>();
 builder.Services.AddSingleton<Dictation>();
 builder.Services.AddSingleton<SpectrumAnalyzer>();
@@ -945,6 +948,9 @@ app.MapGet("/api/pcpower/link", (ConfigStore cfg) =>
         ? new { link = (object?)new { region = c.Tuya.Region, accessId = id, accessSecret = secret, device = sw } }
         : new { link = (object?)null });
 });
+
+app.MapClimate(); // fork patch: the air conditioner, room sensor and Hue lights widgets
+app.MapHue();
 
 // Settings › General › Photo frame › Immich › Load albums (local only: not on the Wi-Fi allow-list). The key in the body
 // is used for this request only; the saved one stands in when the address is unchanged and the field was left empty.

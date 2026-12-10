@@ -1391,6 +1391,12 @@
     if (path === '/api/ha/entities') return json({ configured: true, error: null, entities: Object.keys(ha).sort().map((id) => ({ id, name: ha[id].name, switchable: /^(light|switch|lock|scene)\./.test(id) })) });
     if (path === '/api/ha/dashboards') return json({ configured: true, error: null, phoneUrl: (await config()).homeAssistant?.url || 'http://192.168.1.10:8123', views: [
       { path: 'lovelace/0', name: 'Overview › Home' }, { path: 'desk-panel/home', name: 'Desk panel › Home' }, { path: 'desk-panel/climate', name: 'Desk panel › Climate' }] });
+    // fork patch: the remote controls
+    if (path === '/api/room') return json({ configured: true, name: 'Living', error: null, reading: { temp: 23.4, humidity: 51, battery: null, batteryLow: false, at: Date.now() - 12 * 60_000 } });
+    if (path === '/api/aircon') return json({ configured: true, provider: 'broadlink', reported: false, last: window.demoAc || null, codes: [{ id: 'off', mode: 'off', temp: null }, ...[22, 23, 24, 25].map((n) => ({ id: 'cool-' + n, mode: 'cool', temp: n })), { id: 'heat-22', mode: 'heat', temp: 22 }] });
+    if (path === '/api/aircon/send') { const [mode, temp] = (q.get('id') || '').split('-'); window.demoAc = { mode, temp: temp ? +temp : null, at: Date.now() }; return json({ ok: true }); }
+    if (path === '/api/hue') return json({ configured: true, error: null, code: null, lights: window.demoHue ??= [['1', 'Escritorio', true, 60, '#ffc884', true], ['2', 'Velador', false, 40, '#8f4dff', true], ['3', 'Living', true, 100, '#fff0dc', true], ['4', 'Cocina', false, 80, '#ffd6a0', false]].map(([id, name, on, bri, rgb, reachable]) => ({ id, name, on, bri, dims: true, color: true, ct: true, rgb, reachable })), rooms: window.demoHue });
+    if (path === '/api/hue/set') { const x = (window.demoHue || []).find((l) => l.id === q.get('id')); if (x) { if (q.has('on')) x.on = q.get('on') === 'true'; if (q.has('bri')) { x.bri = +q.get('bri'); x.on = true; } } return json({ ok: true }); }
     if (path === '/api/ha/states') return json(haStates((q.get('ids') || '').split(',').filter(Boolean)));
     if (path.startsWith('/api/ha/toggle/') && method === 'POST') { haToggle(decodeURIComponent(path.slice(15))); return json({ ok: true }); }
     if (path.startsWith('/api/docker/') && method === 'POST') {

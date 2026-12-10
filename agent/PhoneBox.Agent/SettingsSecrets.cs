@@ -24,6 +24,7 @@ internal static class SettingsSecrets
         ("controls", "spotifyToken"), ("controls", "spotifyRefreshToken"), ("controls", "plexToken"),
         ("photos", "immichKey"),
         ("tuya", "accessSecret"),
+        ("hue", "key"),
     ];
 
     /// <summary>A same-origin fetch by the settings page, as browsers mark it. The phone's proxy and scripts send no such headers.</summary>
@@ -65,6 +66,8 @@ internal static class SettingsSecrets
             steam.ApiKey = Or(steam.ApiKey, oldSteam.ApiKey);
         if (proposed.Tuya is { } tuya && stored.Tuya is { } oldTuya)
             tuya.AccessSecret = Or(tuya.AccessSecret, oldTuya.AccessSecret);
+        if (proposed.Hue is { } hue && stored.Hue is { } oldHue)
+            hue.Key = Or(hue.Key, oldHue.Key, hue.Host == oldHue.Host && hue.Cert == oldHue.Cert);
         if (proposed.Controls is { } controls && stored.Controls is { } oldControls)
         {
             controls.SpotifyToken = Or(controls.SpotifyToken, oldControls.SpotifyToken);
