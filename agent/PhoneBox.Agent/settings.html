@@ -973,7 +973,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <div class="row" style="gap:16px;margin-bottom:12px;align-items:flex-end;flex-wrap:wrap">
           <div class="field" style="margin:0"><label data-i18n="lang.label">Language</label>
             <select data-bind="display.language" id="displayLangSel"></select></div>
-          <div class="field" style="margin:0"><label data-i18n="s.display.theme">Theme</label>
+          <div class="field" style="margin:0"><label data-i18n="s.display.theme" data-new="up:themeDepth">Theme</label>
             <select data-bind="display.theme"><option value="default" data-i18n="s.display.theme.default">Default</option><option value="amoled" data-i18n="s.display.theme.amoled">AMOLED black</option><option value="midnight" data-i18n="s.display.theme.midnight">Midnight blue</option><option value="warm" data-i18n="s.display.theme.warm">Warm</option><option value="graphite" data-i18n="s.display.theme.graphite">Graphite</option><option value="white" data-i18n="s.display.theme.white">White</option><option value="instrument" data-i18n="s.display.theme.instrument">Instrument</option><option value="terminal" data-i18n="s.display.theme.terminal">Terminal</option><option value="neumorphism" data-i18n="s.display.theme.neumorphism">Neumorphism</option><option value="depth" data-i18n="s.display.theme.depth">Depth</option></select></div>
           <div class="field" style="margin:0"><label data-i18n="s.display.accent">Accent colour</label><input type="color" data-bind="display.accent" style="width:56px;height:36px;padding:2px"></div>
           <label class="check" style="margin-bottom:8px"><input type="checkbox" data-bind="display.artTint"> <span data-i18n="s.display.artTint">Tint the background with the album art</span></label>
@@ -984,7 +984,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
           <label for="widgetFill"><span data-i18n="s.display.widgetFill">Widget background fill</span> <output id="widgetFillValue" for="widgetFill">100%</output></label>
           <input id="widgetFill" type="range" min="0" max="100" value="100" data-bind="display.widgetFill" data-type="int">
         </div>
-        <div class="field" style="max-width:640px"><label data-i18n="s.display.wallpaper">Wallpaper</label>
+        <div class="field" style="max-width:640px"><label data-i18n="s.display.wallpaper" data-new="up:wallpaperCrop">Wallpaper</label>
           <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">
             <button class="pic-crop" type="button" id="wallpaperCrop" data-i18n-title="s.js.photoBgCrop" title="Choose the crop" hidden><img id="wallpaperPreview" alt=""></button>
             <input type="file" id="wallpaperFile" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" style="display:none">
@@ -5752,7 +5752,7 @@ function appearanceEditor(owner, parents, label, widget = false) {
       const inherited = { ...(owner.appearance || {}) }; delete inherited.font;
       return PhoneBoxAppearance.resolve(...parents(), inherited).font;
     })();
-    fields.push(h('div', { class: 'field' }, h('label', {}, t('s.ap.font')),
+    fields.push(h('div', { class: 'field' }, h('label', owner === cfg.display ? { 'data-new': 'up:customFont' } : {}, t('s.ap.font')),
       h('select', { 'aria-label': t('s.ap.font'), onchange: e => { set('font', e.target.value || null); render(); } },
         h('option', { value: '', selected: owner.appearance?.font == null }, !inheritedFont || inheritedFont === 'default' ? t('s.appearance.originalWidgetFont') : t('s.ap.inheritFont', { font: tl(fontLabels[inheritedFont]) })),
         ...Object.entries(fontLabels).map(([value, text]) => h('option', { value, selected: owner.appearance?.font === value }, tl(text)))),
@@ -7101,13 +7101,14 @@ function bindIndex() {
 // A pill on the settings that are new to you: in the list, on the card's heading and next to each new field. The fork's
 // own features say so (FORK_FEATURES, kept by hand with each patch); anything else is new because this browser has
 // not seen it before, so a merge of a newer PhoneBox marks its new settings and cards by itself. A card's pills go
-// once you have opened it and moved on. UPSTREAM_SEED: what the v0.10.14 merge brought, before these pills existed.
+// once you have opened it and moved on. UPSTREAM_SEED: what the v0.10.14 merge brought, before these pills existed, and v0.11.0.
 const FORK_FEATURES = new Set(["display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region", "pcPower.overlay", "pcPower.watch"]);
-const UPSTREAM_SEED = new Set(["bambu.enabled", "batteries.corsair", "bridge.clipboard", "bridge.copyCodes", "bridge.notifications", "charge.reminderAutoDismiss", "charge.reminders", "claude.answerQuestions", "claude.replyOnStop", "claude.typedAnswers", "display.approvalSound", "display.approvalTone", "display.controlsSide", "display.eInk", "display.finishToastSec", "display.finishTone", "display.noShadows", "display.notifySound", "display.notifyTone", "display.rotationSec", "display.standby", "display.standbyGraceSec", "display.weekStart", "display.widgetFill", "gentleShell.phoneApprovals", "gentleShell.sessions", "gentleShell.shareSessionTitles", "ignoredDeviceSerials", "klipper.enabled", "libreHardwareMonitorPort", "llamaSwap.refreshSeconds", "llamaSwap.url", "mqtt.caFile", "mqtt.cleanSession", "mqtt.clientId", "mqtt.enabled", "mqtt.host", "mqtt.keepAliveSec", "mqtt.pinnedFingerprint", "mqtt.port", "mqtt.tls", "mqtt.transport", "mqtt.username", "mqtt.webSocketPath", "mqtt.willPayload", "mqtt.willRetain", "mqtt.willTopic", "night.torch", "night.torchMin", "nvidiaSmi", "octoPrint.enabled", "pi.phoneApprovals", "pi.sessions", "pi.shareSessionTitles", "slack.enabled", "stocks", "vibe.phoneApprovals", "vibe.sessions", "vibe.shareSessionTitles", "vibe.timeoutSec", "websites.enabled", "websites.everySec", "workBuddy.alwaysAllow", "workBuddy.alwaysCountdownSec", "workBuddy.onlyWhenAway", "workBuddy.phoneApprovals", "workBuddy.progressDetail", "workBuddy.sessions", "workBuddy.shareSessionTitles", "workBuddy.showProgress", "workBuddy.showUsage", "workBuddy.timeoutSec"]);
+const UPSTREAM_SEED = new Set(["bambu.enabled", "batteries.corsair", "bridge.clipboard", "bridge.copyCodes", "bridge.notifications", "charge.reminderAutoDismiss", "charge.reminders", "claude.answerQuestions", "claude.replyOnStop", "claude.typedAnswers", "display.approvalSound", "display.approvalTone", "display.controlsSide", "display.eInk", "display.finishToastSec", "display.finishTone", "display.noShadows", "display.notifySound", "display.notifyTone", "display.rotationSec", "display.standby", "display.standbyGraceSec", "display.weekStart", "display.widgetFill", "gentleShell.phoneApprovals", "gentleShell.sessions", "gentleShell.shareSessionTitles", "ignoredDeviceSerials", "klipper.enabled", "libreHardwareMonitorPort", "llamaSwap.refreshSeconds", "llamaSwap.url", "mqtt.caFile", "mqtt.cleanSession", "mqtt.clientId", "mqtt.enabled", "mqtt.host", "mqtt.keepAliveSec", "mqtt.pinnedFingerprint", "mqtt.port", "mqtt.tls", "mqtt.transport", "mqtt.username", "mqtt.webSocketPath", "mqtt.willPayload", "mqtt.willRetain", "mqtt.willTopic", "night.torch", "night.torchMin", "nvidiaSmi", "octoPrint.enabled", "pi.phoneApprovals", "pi.sessions", "pi.shareSessionTitles", "slack.enabled", "stocks", "vibe.phoneApprovals", "vibe.sessions", "vibe.shareSessionTitles", "vibe.timeoutSec", "websites.enabled", "websites.everySec", "workBuddy.alwaysAllow", "workBuddy.alwaysCountdownSec", "workBuddy.onlyWhenAway", "workBuddy.phoneApprovals", "workBuddy.progressDetail", "workBuddy.sessions", "workBuddy.shareSessionTitles", "workBuddy.showProgress", "workBuddy.showUsage", "workBuddy.timeoutSec", "computerTime.enabled", "computerTime.idleMin", "computerTime.ignore", "display.finishVibrationPattern", "display.finishVibrationStrength", "display.pixelShiftDistance", "trello.enabled", "up:themeDepth", "up:wallpaperCrop", "up:customFont"]);
 const NEW_KEY = 'pb-new-seen';
 const FORK_CPU_SENSORS = 'fork:cpuSensors'; // fork: the CPU sensors line under LibreHardwareMonitor (layout page)
 let newSeen = null, newOpen = '';
-const cardBinds = (card) => [...card.querySelectorAll('[data-bind]')].map((e) => e.dataset.bind);
+const newName = (el) => el.dataset.bind || el.dataset.new; // data-new: a new feature that is not a setting of its own
+const cardBinds = (card) => [...card.querySelectorAll('[data-bind], [data-new]')].map(newName);
 function loadNewSeen() {
   if (newSeen) return;
   let saved = null;
@@ -7149,10 +7150,10 @@ function renderNewBadges() {
     areas.add(card.dataset.area);
     card.querySelector('h3')?.append(newPill(kind));
     document.querySelector(`#nav a[data-slug="${CSS.escape(card.dataset.slug)}"] .nm`)?.append(newPill(kind));
-    for (const el of card.querySelectorAll('[data-bind]')) {
-      if (newSeen.binds.has(el.dataset.bind)) continue;
+    for (const el of card.querySelectorAll('[data-bind], [data-new]')) {
+      if (newSeen.binds.has(newName(el))) continue;
       const label = el.closest('label.check')?.querySelector('span') || el.closest('.field')?.querySelector('label');
-      if (label && !label.querySelector('.new-pill')) label.append(newPill(FORK_FEATURES.has(el.dataset.bind) ? 'fork' : 'new'));
+      if (label && !label.querySelector('.new-pill')) label.append(newPill(FORK_FEATURES.has(newName(el)) ? 'fork' : 'new'));
     }
   }
   for (const area of areas) document.querySelector(`#idx-toggle-${CSS.escape(area)}`)?.append(h('span', { class: 'new-pill dot', title: t('s.new.badge') }));
