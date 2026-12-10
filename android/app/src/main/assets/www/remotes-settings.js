@@ -23,8 +23,11 @@
     const list = ac.host && !remotes.some((d) => d.mac === ac.mac) ? [{ host: ac.host, mac: ac.mac, name: '' }, ...remotes] : remotes;
     $('acSel').replaceChildren(h('option', { value: '' }, t('s.ac.pick')),
       ...list.map((d) => h('option', { value: d.host, selected: d.host === ac.host }, `BroadLink ${d.host}${d.locked ? ' · ' + t('s.ac.locked') : ''}`)));
+    const tcl = ac.protocol === 'tcl112';
+    $('acProto').value = tcl ? 'tcl112' : '';
+    $('acMode').closest('.field').hidden = $('acLearn').hidden = $('acCodes').hidden = tcl;
     $('acLearn').disabled = learning || !ac.host;
-    for (const id of ['acFrom', 'acTo']) $(id).closest('.field').hidden = !['cool', 'heat'].includes($('acMode').value);
+    for (const id of ['acFrom', 'acTo']) $(id).closest('.field').hidden = tcl || !['cool', 'heat'].includes($('acMode').value);
     const order = ['off', 'cool', 'heat', 'dry', 'fan', 'auto'];
     const codes = [...ac.codes].sort((a, b) => order.indexOf(a.mode) - order.indexOf(b.mode) || (a.temp ?? 0) - (b.temp ?? 0));
     $('acCodes').replaceChildren(...codes.map((c) => h('span', { class: 'row', style: 'gap:4px;display:inline-flex' },
@@ -52,6 +55,7 @@
     renderAircon();
     acState(!remotes.length ? t('s.ac.noneFound') : remotes.some((d) => d.locked) ? t('panel.rem.err.locked') : t('s.ac.found', { n: remotes.length }));
   };
+  $('acProto').onchange = (e) => { cfg.aircon.protocol = e.target.value || null; renderAircon(); changed(); };
   $('acMode').onchange = renderAircon;
   // Learns a run of temperatures one press after another: the remote is left one degree below, and each "+" is the next one.
   $('acLearn').onclick = async () => {
