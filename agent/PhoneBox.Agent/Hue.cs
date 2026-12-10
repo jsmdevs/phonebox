@@ -36,7 +36,14 @@ public sealed class HueConfig
 /// <param name="Ct">Whether its white can be warmer or colder.</param>
 /// <param name="Rgb">The colour it shows ("#rrggbb").</param>
 public sealed record HueLight(string Id, string Name, bool On, int Bri, bool Dims, bool Color, bool Ct, string Rgb, bool Reachable);
-public sealed record HueRoom(string Id, string Name, bool On, int Bri, bool Dims, bool Color, bool Ct, string Rgb, bool Reachable);
+public sealed record HueRoom(string Id, string Name, bool On, int Bri, bool Dims, bool Color, bool Ct, string Rgb, bool Reachable)
+{
+    public IReadOnlyList<string> Lights { get; init; } = [];
+    public IReadOnlyList<HueScene> Scenes { get; init; } = [];
+}
+/// <param name="Active">The room shows it now, as far as the bridge knows.</param>
+/// <param name="Colors">Up to three of its colours ("#rrggbb").</param>
+public sealed record HueScene(string Id, string Name, bool Active, IReadOnlyList<string> Colors);
 
 internal sealed class HueException(string code, string message) : Exception(message) { public string Code => code; }
 
@@ -48,6 +55,8 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
     private readonly Func<string, string> _address = address ?? (host => "https://" + host);
     private (string Key, DateTime At, object Value)? _cache;
     private string? _movedTo, _movedFrom;
+    private (string Key, DateTime At, Dictionary<string, List<HueScene>> Value)? _scenes;
+    private (string Key, DateTime At, Dictionary<string, string> Value)? _groups;
 
     /// <summary>The looks the widget offers: a white by its warmth (mired) or a colour by the bridge's hue and saturation.</summary>
     internal static readonly IReadOnlyDictionary<string, object> Looks = new Dictionary<string, object>
@@ -60,7 +69,7 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
     // ---------------------------------------------------------------- the bridge
     private static string Thumbprint(byte[] cert) => Convert.ToHexStringLower(SHA256.HashData(cert));
 
-    private static async Task<(JsonElement Root, string? Cert)> SendAsync(string url, HttpMethod method, object? body, string? pin, CancellationToken ct)
+    private static async Task<(JsonElement Root, string? Cert)> SendAsync(string url, HttpMethod method, object? body, string? pin, CancellationToken ct, string? key = null)
     {
         string? seen = null;
         using var handler = new SocketsHttpHandler
@@ -77,6 +86,7 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
         };
         using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(8) };
         using var req = new HttpRequestMessage(method, url);
+        if (key is not null) req.Headers.Add("hue-application-key", key);
         if (body is not null) req.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {
@@ -198,6 +208,8 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
             {
                 var lights = Lights(await CallAsync(c, HttpMethod.Get, "/lights", null, ct));
                 var rooms = Rooms(await CallAsync(c, HttpMethod.Get, "/groups", null, ct), lights);
+                var scenes = await ScenesAsync(c, key, ct);
+                rooms = rooms.Select(r => r with { Scenes = scenes.GetValueOrDefault(r.Id) ?? [] }).ToList();
                 value = new { configured = true, error = (string?)null, code = (string?)null, rooms, lights };
             }
             catch (HueException ex) { value = new { configured = true, error = (string?)ex.Message, code = (string?)ex.Code, rooms = new List<HueRoom>(), lights = new List<HueLight>() }; }
@@ -207,8 +219,73 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
         finally { _gate.Release(); }
     }
 
+    /// <summary>The scenes of each room, by the room's number. They come from the bridge's newer API, which knows the active
+    /// one and leaves out what other apps keep as hidden scenes; none when that does not answer.</summary>
+    private async Task<Dictionary<string, List<HueScene>>> ScenesAsync(HueConfig c, string key, CancellationToken ct)
+    {
+        if (_scenes is { } kept && kept.Key == key && DateTime.UtcNow - kept.At < TimeSpan.FromSeconds(10)) return kept.Value;
+        var host = _movedFrom == c.Host && _movedTo is not null ? _movedTo : c.Host!;
+        async Task<JsonElement> Get(string what) => (await SendAsync($"{_address(host)}/clip/v2/resource/{what}", HttpMethod.Get, null, c.Cert, ct, c.Key)).Root;
+        var value = _scenes is { } old && old.Key == key ? old.Value : [];
+        try
+        {
+            if (_groups is not { } g || g.Key != key || DateTime.UtcNow - g.At > TimeSpan.FromMinutes(5))
+                _groups = g = (key, DateTime.UtcNow, Groups(await Get("room"), await Get("zone")));
+            value = Scenes(await Get("scene"), g.Value);
+        }
+        catch (HueException) { }
+        _scenes = (key, DateTime.UtcNow, value);
+        return value;
+    }
+
+    private static IEnumerable<JsonElement> Data(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Array ? d.EnumerateArray() : [];
+
+    private static JsonElement At(JsonElement e, params string[] path)
+    {
+        foreach (var name in path)
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(name, out e)) return default;
+        return e;
+    }
+
+    /// <summary>The newer API's room and zone ids to the older one's numbers.</summary>
+    internal static Dictionary<string, string> Groups(params JsonElement[] roots)
+    {
+        var map = new Dictionary<string, string>();
+        foreach (var g in roots.SelectMany(Data))
+            if (Str(g, "id") is { } id && Str(g, "id_v1") is { } old && old.StartsWith("/groups/", StringComparison.Ordinal)) map[id] = old["/groups/".Length..];
+        return map;
+    }
+
+    internal static Dictionary<string, List<HueScene>> Scenes(JsonElement root, Dictionary<string, string> groups)
+    {
+        var map = new Dictionary<string, List<HueScene>>();
+        foreach (var s in Data(root))
+        {
+            if (Str(At(s, "group"), "rid") is not { } rid || !groups.TryGetValue(rid, out var room)) continue;
+            if (Str(s, "id_v1") is not { } old || !old.StartsWith("/scenes/", StringComparison.Ordinal) || Str(At(s, "metadata"), "name") is not { Length: > 0 } name) continue;
+            if (name == "HueEssentialsEffect") continue; // what the Hue Essentials app plays its effects with
+            var colors = new List<string>();
+            if (At(s, "actions") is { ValueKind: JsonValueKind.Array } actions)
+                foreach (var a in actions.EnumerateArray())
+                {
+                    var act = At(a, "action");
+                    if (At(act, "on", "on").ValueKind == JsonValueKind.False) continue;
+                    var xy = At(act, "color", "xy");
+                    if (At(xy, "x") is { ValueKind: JsonValueKind.Number } x && At(xy, "y") is { ValueKind: JsonValueKind.Number } y)
+                        colors.Add(RgbOf(JsonSerializer.SerializeToElement(new { colormode = "xy", xy = new[] { x.GetDouble(), y.GetDouble() } })));
+                    else if (At(act, "color_temperature", "mirek") is { ValueKind: JsonValueKind.Number } ct)
+                        colors.Add(RgbOf(JsonSerializer.SerializeToElement(new { colormode = "ct", ct = (int)ct.GetDouble() })));
+                }
+            if (!map.TryGetValue(room, out var list)) map[room] = list = [];
+            list.Add(new(old["/scenes/".Length..], name, Str(At(s, "status"), "active") is { } active && active != "inactive", colors.Distinct().Take(3).ToList()));
+        }
+        foreach (var list in map.Values) list.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
+        return map;
+    }
+
     /// <summary>Null when it was done; otherwise why not.</summary>
-    public async Task<(string Code, string Message)?> SetAsync(string? kind, string? id, bool? on, int? bri, string? look, CancellationToken ct)
+    public async Task<(string Code, string Message)?> SetAsync(string? kind, string? id, bool? on, int? bri, string? look, CancellationToken ct, string? scene = null)
     {
         var c = config.Get().Hue;
         if (!c.Linked) return ("link", "The Hue bridge is not linked");
@@ -222,12 +299,18 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
             body["on"] = true;
             foreach (var p in JsonSerializer.SerializeToElement(l).EnumerateObject()) body[p.Name] = p.Value.GetInt32();
         }
+        if (scene is not null)
+        {
+            if (kind != "room" || scene.Length is 0 or > 40 || !scene.All(x => char.IsAsciiLetterOrDigit(x) || x == '-')) return ("unknown", "unknown scene");
+            body.Clear();
+            body["scene"] = scene;
+        }
         if (body.Count == 0) return ("unknown", "nothing to change");
         await _gate.WaitAsync(ct);
         try
         {
             await CallAsync(c, HttpMethod.Put, kind == "room" ? $"/groups/{id}/action" : $"/lights/{id}/state", body, ct);
-            _cache = null;
+            (_cache, _scenes) = (null, null);
             return null;
         }
         catch (HueException ex) { return (ex.Code, ex.Message); }
@@ -263,7 +346,7 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
             var lit = mine.Where(l => l.On).ToList();
             var shown = lit.Count > 0 ? lit : mine;
             list.Add(new(g.Name, Str(g.Value, "name") ?? g.Name, lit.Count > 0, (int)Math.Round(shown.Average(l => l.Bri)),
-                mine.Any(l => l.Dims), mine.Any(l => l.Color), mine.Any(l => l.Ct), shown[0].Rgb, mine.Any(l => l.Reachable)));
+                mine.Any(l => l.Dims), mine.Any(l => l.Color), mine.Any(l => l.Ct), shown[0].Rgb, mine.Any(l => l.Reachable)) { Lights = mine.Select(l => l.Id).ToList() });
         }
         return list.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -306,8 +389,8 @@ internal static class HueApi
     {
         // the widget (also over Wi-Fi: Lan.cs)
         app.MapGet("/api/hue", async (HueService hue, CancellationToken ct) => Results.Json(await hue.StateAsync(ct)));
-        app.MapPost("/api/hue/set", async (string? kind, string? id, bool? on, int? bri, string? look, HueService hue, CancellationToken ct) =>
-            await hue.SetAsync(kind, id, on, bri, look, ct) is { } e ? Results.Json(new { code = e.Code, error = e.Message }, statusCode: 502) : Results.Json(new { ok = true }));
+        app.MapPost("/api/hue/set", async (string? kind, string? id, bool? on, int? bri, string? look, string? scene, HueService hue, CancellationToken ct) =>
+            await hue.SetAsync(kind, id, on, bri, look, ct, scene) is { } e ? Results.Json(new { code = e.Code, error = e.Message }, statusCode: 502) : Results.Json(new { ok = true }));
         // Settings (this computer only)
         app.MapPost("/api/hue/find", async (HueService hue, CancellationToken ct) => Results.Json(new { bridges = await hue.FindAsync(ct) }));
         app.MapPost("/api/hue/link", async (LinkRequest body, HueService hue, CancellationToken ct) =>
