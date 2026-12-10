@@ -39,11 +39,36 @@ W.aircon = {
     for (const b of [plus, minus, modeBtn]) b.type = 'button';
     plus.setAttribute('aria-label', t('panel.ac.warmer')); minus.setAttribute('aria-label', t('panel.ac.colder'));
     const keys = h('div', 'acw-keys', plus, minus, modeBtn);
+    // full control: one chip for each thing the unit has
+    const chip = (key, next) => {
+      const b = h('button', 'acw-chip', h('span', null, t('panel.ac.k.' + key)), h('b')); b.type = 'button';
+      b.onclick = () => { const c = chosen(); if (c) pick(whole({ ...c, ...next(c) })); };
+      return b;
+    };
+    const after = (list, x) => list[(list.indexOf(x) + 1) % list.length];
+    const chips = {
+      mode: chip('mode', (c) => ({ mode: after(data.full.modes, c.mode) })),
+      fan: chip('fan', (c) => ({ fan: after(fansOf(c.mode), c.fan) })),
+      eco: chip('eco', (c) => ({ eco: !c.eco })),
+      swingV: chip('swingV', (c) => ({ swingV: !c.swingV })),
+      swingH: chip('swingH', (c) => ({ swingH: !c.swingH })),
+    };
+    const chipRow = h('div', 'acw-chips', ...Object.values(chips));
     box.append(h('div', 'w-title', o.title || t('panel.ac.title'), h('span', 'w-sub', t('panel.ac.oneWay'))),
-      h('div', 'pcp-body', btn, h('div', 'pcp-txt', state, sub, hint), keys));
+      h('div', 'pcp-body', btn, h('div', 'pcp-txt', state, sub, hint), keys), chipRow);
     const side = box.querySelector('.w-sub');
 
     let data = null, failed = false, sending = false, picked = null, timer = 0, gone = false;
+    let degrees = store.get('ac-last', null)?.temp ?? 24; // what a mode with no temperature goes back to
+    const heats = (mode) => mode === 'cool' || mode === 'heat';
+    const fansOf = (mode) => (heats(mode) ? data.full.fans : data.full.fans.filter((f) => f !== 'turbo'));
+    /** A whole state the unit can be in, for a TCL (Tcl112.cs tidies it the same way). */
+    const whole = (s) => {
+      if (s.temp != null) degrees = Math.min(data.full.max, Math.max(data.full.min, s.temp));
+      const warm = heats(s.mode);
+      const x = { mode: s.mode, temp: warm ? degrees : null, fan: s.mode === 'dry' ? 'low' : !warm && s.fan === 'turbo' ? 'high' : s.fan || 'auto', eco: warm && !!s.eco, swingV: !!s.swingV, swingH: !!s.swingH };
+      return { ...x, id: JSON.stringify(x) };
+    };
     const orders = () => (data?.codes || []).filter((c) => c.mode !== 'off');
     const isOn = () => !!data?.last && data.last.mode !== 'off';
     const sameMode = (mode) => orders().filter((c) => c.mode === mode).sort((a, b) => (a.temp ?? 0) - (b.temp ?? 0));
@@ -52,6 +77,7 @@ W.aircon = {
     const chosen = () => {
       if (picked) return picked;
       const want = isOn() ? data.last : store.get('ac-last', null);
+      if (data.full) return whole(want && data.full.modes.includes(want.mode) ? want : { mode: 'cool', temp: 24 });
       return (want && orders().find((c) => c.mode === want.mode && (c.temp ?? null) === (want.temp ?? null))) || nearest('cool', 24) || orders()[0] || null;
     };
     const label = (c) => t('panel.ac.mode.' + c.mode) + (c.temp != null ? ` ${c.temp}°` : '');
@@ -65,10 +91,12 @@ W.aircon = {
       clearTimeout(timer);
       if (sending) return;
       sending = true; render();
-      const error = await post('/aircon/send?id=' + encodeURIComponent(c.id));
+      const { id, ...all } = c;
+      const query = data.full ? new URLSearchParams(Object.entries(all).filter(([, v]) => v != null)) : 'id=' + encodeURIComponent(id);
+      const error = await post('/aircon/send?' + query);
       sending = false;
       if (error) toast(error, 'err', '', 5);
-      else { data.last = { mode: c.mode, temp: c.temp, at: Date.now() }; if (c.mode !== 'off') store.set('ac-last', { mode: c.mode, temp: c.temp }); }
+      else { data.last = { ...all, at: Date.now() }; if (c.mode !== 'off') store.set('ac-last', all); }
       // keys pressed meanwhile: the newest choice goes out too
       if (picked && picked.id !== c.id && !error && isOn()) later(picked); else if (isOn() || error) picked = null;
       if (!gone) render();
@@ -78,6 +106,7 @@ W.aircon = {
     const pick = (c) => { if (!c) return; haptic(); picked = c; if (isOn()) later(c); render(); };
     const step = (d) => {
       const c = chosen(); if (!c) return;
+      if (data.full) { if (heats(c.mode) && c.temp + d >= data.full.min && c.temp + d <= data.full.max) pick(whole({ ...c, temp: c.temp + d })); return; }
       const list = sameMode(c.mode), at = list.findIndex((x) => x.id === c.id);
       pick(list[at + d]);
     };
@@ -90,7 +119,7 @@ W.aircon = {
     btn.onclick = () => {
       haptic();
       if (!isOn()) { const c = chosen(); if (c) send(c); return; }
-      const off = data.codes.find((c) => c.mode === 'off');
+      const off = data.full ? { id: 'off', mode: 'off' } : data.codes.find((c) => c.mode === 'off');
       if (off) { picked = null; send(off); } else toast(t('panel.ac.noOff'), 'err', '', 5);
     };
 
@@ -103,12 +132,27 @@ W.aircon = {
       arc.style.strokeDashoffset = String(sending ? C * 0.72 : on ? 0 : C);
       keys.hidden = !ready;
       const list = c ? sameMode(c.mode) : [], at = c ? list.findIndex((x) => x.id === c.id) : -1;
-      plus.disabled = dead || at < 0 || at >= list.length - 1;
-      minus.disabled = dead || at <= 0;
-      plus.hidden = minus.hidden = list.length < 2;
-      modeBtn.hidden = new Set(orders().map((x) => x.mode)).size < 2;
-      modeBtn.disabled = dead;
-      modeBtn.textContent = c ? t('panel.ac.mode.' + c.mode) : '';
+      const full = ready && !!data.full;
+      box.classList.toggle('acw-full', full);
+      chipRow.hidden = !full;
+      if (full) {
+        const look = (key, text, lit, usable = true) => { const b = chips[key]; b.lastChild.textContent = text; b.classList.toggle('on', lit); b.disabled = dead || !usable; };
+        look('mode', t('panel.ac.mode.' + c.mode), true);
+        look('fan', t('panel.ac.fan.' + c.fan), c.fan !== 'auto', c.mode !== 'dry');
+        look('eco', t(c.eco ? 'panel.ac.on' : 'panel.ac.no'), c.eco, heats(c.mode));
+        for (const k of ['swingV', 'swingH']) look(k, t(c[k] ? 'panel.ac.moving' : 'panel.ac.fixed'), c[k]);
+        plus.hidden = minus.hidden = !heats(c.mode);
+        plus.disabled = dead || c.temp >= data.full.max;
+        minus.disabled = dead || c.temp <= data.full.min;
+        modeBtn.hidden = true;
+      } else {
+        plus.disabled = dead || at < 0 || at >= list.length - 1;
+        minus.disabled = dead || at <= 0;
+        plus.hidden = minus.hidden = list.length < 2;
+        modeBtn.hidden = new Set(orders().map((x) => x.mode)).size < 2;
+        modeBtn.disabled = dead;
+        modeBtn.textContent = c ? t('panel.ac.mode.' + c.mode) : '';
+      }
       side.hidden = !ready || data.reported;
       state.textContent = !data ? t(failed ? 'panel.pcp.nc' : 'panel.pcp.checking') : !ready ? t('panel.pcp.unset') : on && c ? label(c) : data.last ? t('panel.ac.off') : t('panel.ac.none');
       sub.textContent = !data ? '' : !ready ? t('panel.ac.unsetHint') : dead ? t('panel.pcp.nc')
