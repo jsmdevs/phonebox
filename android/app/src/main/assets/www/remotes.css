@@ -51,3 +51,4 @@
 .huew-dots { display: flex; flex-wrap: wrap; gap: 12px; align-content: start; }
 .huew-dot { width: 40px; height: 40px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .18); }
 .huew-dot:active { transform: scale(.94); }
+.huew-grid > .empty { grid-column: 1 / -1; }
