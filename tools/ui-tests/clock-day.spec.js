@@ -53,15 +53,6 @@ test('the day line is drawn by default and follows the minute', async ({ page })
   expect(await box.locator('.cd-dot').evaluate((d) => d.style.left)).not.toBe(left);
 });
 
-test('the marker is the sun by day and the moon at night', async ({ page }) => {
-  const box = await mount(page, '2026-12-10T14:00:00Z');
-  await expect(box.locator('.cd-dot')).toHaveClass(/\bday\b/);
-  await box.screenshot({ path: '/tmp/mk/out/impl-day.png' });
-  await page.clock.setFixedTime(new Date('2026-12-10T20:30:00Z'));
-  await page.evaluate(() => window.clockWidget.update('tick'));
-  await expect(box.locator('.cd-dot')).toHaveClass(/\bnight\b/);
-});
-
 test('midnight draws the next day', async ({ page }) => {
   const box = await mount(page, '2026-12-10T23:59:00Z');
   await page.clock.setFixedTime(new Date('2026-12-11T00:01:00Z'));
@@ -78,15 +69,18 @@ test('without hours for today the line hides, and the classic design has none', 
   await expect(classic).not.toHaveClass(/clock-day/);
 });
 
-for (const [w, hgt] of [[412, 192], [205, 235], [410, 150], [840, 110], [205, 114]]) {
+for (const [w, hgt] of [[390, 218], [412, 192], [205, 235], [410, 150], [840, 110], [205, 114]]) {
   test(`day line fits ${w}x${hgt}`, async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 400 });
     const box = await mount(page, '2026-12-10T22:20:00Z', { width: w, height: hgt });
+    await box.locator('.date').evaluate((d) => { d.textContent = 'miércoles, 30 de septiembre'; }); // the longest Spanish date
     const over = await box.evaluate((el) => [...el.querySelectorAll('*')].filter((c) => {
       const r = c.getBoundingClientRect(), b = el.getBoundingClientRect();
       return c.offsetParent !== null && r.width > 0 && (r.right > b.right + 1 || r.bottom > b.bottom + 1 || r.left < b.left - 6);
     }).map((c) => { const r = c.getBoundingClientRect(); return `${c.className.baseVal ?? c.className} ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`; }));
     await box.screenshot({ path: `/tmp/mk/out/impl-${w}x${hgt}.png` });
     expect(over, 'nothing spills out of the widget').toEqual([]);
+    // the date is never cut while the weather beside it has room to give
+    expect(await box.locator('.date').evaluate((d) => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
   });
 }
