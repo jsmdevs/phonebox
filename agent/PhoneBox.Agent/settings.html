@@ -2901,7 +2901,7 @@ function optionField(w, o, onValChange) {
     else setWOpt(w, key, val);
   };
   const d = widgetDef(w.type);
-  const label = optionLabel(w, d, o);
+  const label = forkOptionLabel(w, o, optionLabel(w, d, o));
   const field = (...kids) => h('div', { class: 'field' }, h('label', {}, label), ...kids);
   switch (o.type) {
     case 'bool':
@@ -2916,7 +2916,7 @@ function optionField(w, o, onValChange) {
     case 'select': {
       // the options that depend on this one are drawn again when it changes
       const drives = widgetDef(w.type)?.options?.some((x) => x.showWhen?.key === o.key);
-      const select = h('select', { onchange: (e) => { set(o.key, e.target.value); if (drives) renderInspector(); } });
+      const select = h('select', { onchange: (e) => { set(o.key, e.target.value); markForkOptionSeen(w, o); if (drives) renderInspector(); } });
       const fill = (choices) => {
         const selected = optVal(w, o);
         const seen = new Set(choices.map((c) => c[0]));
@@ -7190,6 +7190,23 @@ function renderNewBadges() {
   }
   for (const area of areas) document.querySelector(`#idx-toggle-${CSS.escape(area)}`)?.append(h('span', { class: 'new-pill dot', title: t('s.new.badge') }));
   if (!newSeen.slugs.has(FORK_CPU_SENSORS)) $('lhmFork')?.append(newPill('fork'));
+}
+// Fork: a widget option the fork added gets the pill next to its name in the widget inspector until it is changed once.
+const FORK_WIDGET_OPTIONS = new Set(['clock.style']);
+const forkOptionId = (w, o) => `fork:w:${w.type}.${o.key}`;
+function forkOptionLabel(w, o, label) {
+  if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`)) return label;
+  if (!newSeen && !generalCards().length) return label; // loadNewSeen counts the cards on the page: never before they exist
+  try { loadNewSeen(); } catch (_) { return label; }
+  if (!newSeen || newSeen.binds.has(forkOptionId(w, o))) return label;
+  const box = document.createElement('span');
+  box.append(label, newPill('fork'));
+  return box;
+}
+function markForkOptionSeen(w, o) {
+  if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`) || !newSeen) return;
+  newSeen.binds.add(forkOptionId(w, o));
+  try { localStorage.setItem(NEW_KEY, JSON.stringify({ binds: [...newSeen.binds], slugs: [...newSeen.slugs] })); } catch (_) {}
 }
 // Fork: the CPU sensors line under LibreHardwareMonitor lives in the layout page, not in a settings card, so its pill
 // goes once that page has been open and you move on (or leave).
