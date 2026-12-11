@@ -244,6 +244,7 @@
       // like MqttActions.ForPhone: the actions an MQTT widget on an enabled page lists with its control option on, without
       // their topics, payloads, QoS or retain flags
       mqttActions: mqttActionsFor(c),
+      hue: { liveBrightness: c.hue?.liveBrightness === true }, // fork patch: like the agent, the Hue widget's live brightness
       // Only a demo config that sets bridge capabilities advertises them (see bridge-overview.spec.js).
       ...(c.bridge ? { bridge: { clipboard: !!c.bridge.clipboard, supported: c.bridge.supported === true, battery: c.bridge.battery === true } } : {}),
       // like AgentConfig.ToPublic: the WorkBuddy switches as booleans, so the phone can follow them (the paths and
