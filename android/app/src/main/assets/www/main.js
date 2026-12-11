@@ -21,6 +21,7 @@ import './widgets/photos.js';
 import './widgets/controls.js';
 import { bumpPcOverlay, openPcOverlay, pcOverlayOpen, pcPowerBooting, pcPowerReady, syncPcPower, watchPcPower } from './widgets/pcpower.js'; // fork patch
 import './widgets/remotes.js'; // fork patch
+import './widgets/hold-slider.js'; // fork patch: every slider waits for a hold before it moves
 import './widgets/console.js';
 import './widgets/numpad.js';
 import './widgets/dictate.js';
