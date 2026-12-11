@@ -1,6 +1,6 @@
 // Fork patch: the remote controls. Three separate widgets: the air conditioner (infrared, through the agent's BroadLink
 // remote), the room sensor (Smart Life) and the Philips Hue lights. Their settings are in Settings › General.
-import { API, LOCALE, PANEL_HEADERS, ago, api, clockPeriod, fmtClock, h, haptic, icon, online, store, t, toast } from '../main.js';
+import { API, LOCALE, PANEL_HEADERS, ago, api, cfg, clockPeriod, fmtClock, h, haptic, icon, online, store, t, toast } from '../main.js';
 import { W } from '../registry.js';
 import { every } from './helpers.js';
 
@@ -231,6 +231,24 @@ W.hue = {
       const error = await post(`/hue/set?kind=${of}&id=${encodeURIComponent(x.id)}&` + new URLSearchParams(change));
       if (error) { toast(error, 'err', '', 5); quietUntil = 0; load(); }
     };
+    // Fork patch (Settings > Philips Hue > "Change the brightness while sliding", off by default): while a brightness
+    // slider moves, the newest level goes to the bridge, one command at a time and no more often than the bridge
+    // likes (about 10 a second for a light, 1 a second for a room: here 1 each 200 ms / 600 ms). The lift sends the
+    // final level as before, after any command still on its way. Off: nothing is sent until the lift, as before.
+    const LIVE_GAP = { light: 200, room: 600 };
+    let liveNext = null, liveBusy = null, liveAt = 0, liveTimer = 0;
+    const liveSend = () => {
+      clearTimeout(liveTimer); liveTimer = 0;
+      if (!liveNext || liveBusy) return;
+      const wait = liveAt + LIVE_GAP[liveNext.of] - Date.now();
+      if (wait > 0) { liveTimer = setTimeout(liveSend, wait); return; }
+      const { x, of, bri } = liveNext;
+      liveNext = null; liveAt = Date.now(); quietUntil = Date.now() + 2500;
+      // a failure stays quiet here: the lift's own command says so
+      liveBusy = post(`/hue/set?kind=${of}&id=${encodeURIComponent(x.id)}&bri=${bri}`).finally(() => { liveBusy = null; liveSend(); });
+    };
+    const live = (x, of, bri) => { if (cfg?.hue?.liveBrightness !== true) return; liveNext = { x, of, bri }; liveSend(); };
+    const liveEnd = async () => { liveNext = null; clearTimeout(liveTimer); liveTimer = 0; if (liveBusy) await liveBusy; };
     const tile = (x, of = kind) => {
       const dim = x.dims && x.reachable;
       const value = h('span', 'huew-val', !x.reachable ? t('panel.hue.gone') : x.on ? x.bri + ' %' : t('panel.hue.off'));
@@ -246,8 +264,8 @@ W.hue = {
         slide.setAttribute('aria-label', `${x.name}: ${t('panel.hue.brightness')}`);
         slide.style.setProperty('--p', x.bri + '%');
         slide.onpointerdown = () => { dragging = true; };
-        slide.oninput = () => { dragging = true; value.textContent = slide.value + ' %'; slide.style.setProperty('--p', slide.value + '%'); };
-        slide.onchange = () => { dragging = false; set(x, { bri: +slide.value }, of); };
+        slide.oninput = () => { dragging = true; value.textContent = slide.value + ' %'; slide.style.setProperty('--p', slide.value + '%'); live(x, of, +slide.value); };
+        slide.onchange = async () => { const bri = +slide.value; await liveEnd(); dragging = false; set(x, { bri }, of); };
         slide.onpointerup = slide.onpointercancel = () => { setTimeout(() => { dragging = false; }, 0); };
         e.append(slide);
       }
@@ -320,6 +338,6 @@ W.hue = {
     }
     render();
     const tick = every(4000, load);
-    return { update: tick };
+    return { update: tick, destroy() { liveNext = null; clearTimeout(liveTimer); } }; // fork: no live level after the widget is gone
   },
 };
