@@ -1099,6 +1099,24 @@
         return c.enabled === true ? { id, name, ...made[i % 3], checked: now() - 20000 } : { id, name, state: 'off', code: null, ms: null, errorKind: null, checked: null };
       }) });
     }
+    // Game Bar (fork patch): a made-up captures folder. Record toggles a recording that started now; a screenshot or a
+    // clip adds a capture
+    if (path.startsWith('/api/gamebar')) {
+      const c = await config(), w = panelWidget(c, q.get('widget'), 'gamebar');
+      if (!w) return json({ error: "this Game Bar widget isn't on an enabled page of this phone" }, 404);
+      const allowed = w.options?.allow !== false;
+      const st = store.get('pb-demo-gamebar', { last: { kind: 'photo', at: now() - 4 * 60_000 }, since: 0 });
+      if (method === 'POST') {
+        if (!allowed) return json({ error: 'not allowed' }, 403);
+        const action = path.slice('/api/gamebar/'.length);
+        if (action === 'record') { if (st.since) st.last = { kind: 'video', at: st.since }; st.since = st.since ? 0 : now(); }
+        else if (action === 'screenshot' || action === 'clip') st.last = { kind: action === 'clip' ? 'video' : 'photo', at: now() };
+        else return json({ error: 'unknown Game Bar action' }, 400);
+        store.set('pb-demo-gamebar', st);
+        return json({ ok: true });
+      }
+      return json({ supported: true, allowed, last: st.last, recording: st.since ? { since: st.since } : null });
+    }
     // Computer time: made-up minutes per app for each of the last 7 days (today last), summed as ComputerTime.Sum does. A
     // layout saved without the section (the UI tests) is on; an ignored app's time is gone, and Clear deletes the rest
     if (path.startsWith('/api/computer-time')) {

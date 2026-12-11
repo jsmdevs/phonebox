@@ -2616,10 +2616,11 @@ function renderPalette() {
       },
       onclick: () => addWidget(d)
     },
-      h('span', { class: 'pal-ico' }, rich(d.icon)), h('span', {}, h('b', {}, d.name), h('small', {}, d.desc))))]) : [h('p', { class: 'hint' }, t('s.js.noWidgetMatch'))]));
+      h('span', { class: 'pal-ico' }, rich(d.icon)), h('span', {}, h('b', {}, d.name, ...forkWidgetPill(d)), h('small', {}, d.desc))))]) : [h('p', { class: 'hint' }, t('s.js.noWidgetMatch'))]));
 }
 
 function addWidget(d) {
+  markForkWidgetSeen(d.type); // fork patch
   const p = curPage();
   const spot = newWidgetSpot(p, d.w, d.h, d.minW, d.minH);
   if (!spot) { toast(t('s.js.noFreeSpace'), true); return; }
@@ -7207,6 +7208,22 @@ function forkOptionLabel(w, o, label) {
 function markForkOptionSeen(w, o) {
   if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`) || !newSeen) return;
   newSeen.binds.add(forkOptionId(w, o));
+  try { localStorage.setItem(NEW_KEY, JSON.stringify({ binds: [...newSeen.binds], slugs: [...newSeen.slugs] })); } catch (_) {}
+}
+// Fork: a widget the fork added gets the pill in the widget list until one is on a page (or added from the list once).
+const FORK_WIDGET_TYPES = new Set(['gamebar']);
+const forkWidgetId = (type) => `fork:widget:${type}`;
+function forkWidgetPill(d) {
+  if (!FORK_WIDGET_TYPES.has(d.type)) return [];
+  if (!newSeen && !generalCards().length) return []; // loadNewSeen counts the cards on the page: never before they exist
+  try { loadNewSeen(); } catch (_) { return []; }
+  if (!newSeen || newSeen.binds.has(forkWidgetId(d.type))) return [];
+  if ((cfg?.pages || []).some((p) => (p.widgets || []).some((w) => w.type === d.type))) { markForkWidgetSeen(d.type); return []; }
+  return [newPill('fork')];
+}
+function markForkWidgetSeen(type) {
+  if (!FORK_WIDGET_TYPES.has(type) || !newSeen || newSeen.binds.has(forkWidgetId(type))) return;
+  newSeen.binds.add(forkWidgetId(type));
   try { localStorage.setItem(NEW_KEY, JSON.stringify({ binds: [...newSeen.binds], slugs: [...newSeen.slugs] })); } catch (_) {}
 }
 // Fork: the CPU sensors line under LibreHardwareMonitor lives in the layout page, not in a settings card, so its pill

@@ -177,6 +177,8 @@ public static class Lan
         // the Computer time widget: the totals and the top apps' names that one widget shows (read-only; off unless switched
         // on in Settings). The list of all recorded apps and Clear, /api/computer-time/apps and /clear, stay local
         || path == "/api/computer-time"
+        // fork patch, Game Bar widget (each request names its widget, checked against this phone's enabled pages)
+        || path == "/api/gamebar" || path.StartsWithSegments("/api/gamebar")
         // the phone app's own update for a phone without a USB data connection (#1274): the APK of the latest release, as
         // checked against its SHA256SUMS, only for an Android app older than it. No parameters, so nothing else is served
         || path == "/api/app/apk"
