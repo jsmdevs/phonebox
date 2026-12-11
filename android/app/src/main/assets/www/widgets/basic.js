@@ -86,9 +86,17 @@ W.clock = {
     const hh = h('span', 'hh', '--'), colon = h('span', 'colon', ':'), mm = h('span', 'mm', '--'), ss = h('span', 'sec'), ap = h('span', 'ap');
     const date = o.date !== false ? h('div', 'date') : null;
     const wx = o.weather !== false ? wxBlock() : null;
-    box.classList.toggle('clock-centered', o.align === 'center');
-    box.append(status || '', h('div', 'clock', hh, colon, mm, ss, ap), date || '', wx || '');
+    // fork: "Day line" design (the default): the time on top with the current weather beside it, and the whole day's
+    // temperature under them, drawn across the widget's width. It needs the weather; without it the classic clock stays.
+    const line = wx && o.style !== 'classic' ? dayLine() : null;
+    const clockEl = h('div', 'clock', hh, colon, mm, ss, ap);
+    box.classList.toggle('clock-centered', !line && o.align === 'center');
+    box.classList.toggle('clock-day', !!line);
+    // (inside a wrapper: the widget box is the size container, and container queries style only what is inside it)
+    if (line) box.append(h('div', 'cd-wrap', h('div', 'cd-top', h('div', 'cd-main', status || '', clockEl, date || ''), wx), line));
+    else box.append(status || '', clockEl, date || '', wx || '');
     box.style.setProperty('--tf', (0.84 - (status ? 0.1 : 0) - (date ? 0.11 : 0) - (wx ? 0.2 : 0)).toFixed(2));
+    let lineMinute = -1;
     return {
       // without the weather line the clock must not make the panel fetch the weather
       needs: wx ? W.clock.needs : W.clock.needs.filter((k) => k !== 'weather'),
@@ -105,12 +113,108 @@ W.clock = {
           colon.classList.toggle('dim', now.getSeconds() % 2 === 1);
           if (date) date.textContent = now.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
           if (status && now.getSeconds() % 30 === 0) renderStatus(status, o); // battery
-        } else if (kind === 'weather') wx?.update();
+          // the day line's "now" moves once a minute, not on every second's tick
+          if (line && Math.floor(now / 60_000) !== lineMinute) { lineMinute = Math.floor(now / 60_000); line.tick(now); }
+        } else if (kind === 'weather') { wx?.update(); line?.update(); }
         else if (status) renderStatus(status, o);
       },
     };
   },
 };
+
+// ---------------------------------------------------------------- fork: the clock's day line
+// Today's temperature from midnight to midnight (the forecast's hours), night shaded between sunset and sunrise, a dot
+// at the present minute (a sun by day, a moon at night): the part already gone is a solid line, the rest dashed. Drawn in a 1000×100 box stretched to
+// the widget (the stroke keeps its width); the texts are HTML on top, so they are never stretched. Hidden while the
+// forecast has no hours for today (not loaded yet, or a day-old cache).
+let dayLineN = 0;
+const DL_TOP = 26, DL_BOT = 92; // where the warmest and the coldest hour sit in the 100-high box
+export function dayLine() {
+  const id = 'dl' + (++dayLineN);
+  const el = h('div', 'cd-line');
+  el.setAttribute('aria-hidden', 'true');
+  const plot = h('div', 'cd-plot'), axis = h('div', 'cd-axis');
+  el.append(plot, axis);
+  let temps = null, lo = 0, hi = 1, day = '', rise = null, set = null, shownSky = '';
+  const X = (hr) => hr / 24 * 1000;
+  const Y = (c) => DL_BOT - (c - lo) / (hi - lo || 1) * (DL_BOT - DL_TOP);
+  const localDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hours = (iso) => { const m = /T(\d\d):(\d\d)/.exec(iso || ''); return m ? +m[1] + m[2] / 60 : null; };
+  const label = (cls, text, x) => {
+    const e = h('span', 'cd-lab ' + cls, text);
+    const pct = x / 10;
+    // a text near an edge is anchored to that edge, so it never leaves the widget
+    if (pct < 6) e.style.left = '0';
+    else if (pct > 94) e.style.right = '0';
+    else { e.style.left = pct + '%'; e.style.transform = 'translateX(-50%)'; }
+    return e;
+  };
+  const tempAt = (hr) => {
+    const i = Math.min(Math.floor(hr), temps.length - 2), f = hr - i;
+    return temps[i] + (temps[i + 1] - temps[i]) * f;
+  };
+  function update() {
+    const w = D.weather, hr = w?.hourly, now = new Date();
+    day = localDay(now);
+    const start = hr?.time ? hr.time.indexOf(day + 'T00:00') : -1;
+    const t24 = start < 0 ? [] : hr.temperature_2m.slice(start, start + 25);
+    if (t24.length < 24 || t24.some((v) => v == null)) { temps = null; el.hidden = true; return; }
+    el.hidden = false;
+    temps = t24.length === 25 ? t24 : [...t24, t24[23]];
+    lo = Math.min(...temps); hi = Math.max(...temps);
+    const pts = temps.map((c, i) => [X(i), Y(c)]);
+    let d = `M${pts[0][0]},${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mx = (x0 + x1) / 2;
+      d += ` C${mx},${y0.toFixed(1)} ${mx},${y1.toFixed(1)} ${x1},${y1.toFixed(1)}`;
+    }
+    const di = w.daily?.time?.indexOf(day) ?? -1;
+    rise = di >= 0 ? hours(w.daily.sunrise?.[di]) : null; set = di >= 0 ? hours(w.daily.sunset?.[di]) : null;
+    const night = rise != null && set != null
+      ? `<rect class="cd-night" x="0" y="0" width="${X(rise)}" height="100"/><rect class="cd-night" x="${X(set)}" y="0" width="${1000 - X(set)}" height="100"/>` : '';
+    plot.innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none">
+<defs><linearGradient id="${id}t" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${DL_TOP}" y2="${DL_BOT}"><stop offset="0" class="cd-warm"/><stop offset="1" class="cd-cold"/></linearGradient>
+<linearGradient id="${id}f" x1="0" x2="0" y1="0" y2="1"><stop offset="0" class="cd-fill0"/><stop offset="1" class="cd-fill1"/></linearGradient>
+<clipPath id="${id}p"><rect class="cd-past" x="0" y="0" width="0" height="100"/></clipPath><clipPath id="${id}n"><rect class="cd-next" x="0" y="0" width="1000" height="100"/></clipPath></defs>
+${night}<path class="cd-area" d="${d} L1000,100 L0,100 Z" fill="url(#${id}f)"/>
+<path class="cd-curve" d="${d}" stroke="url(#${id}t)" clip-path="url(#${id}p)"/>
+<path class="cd-curve cd-ahead" d="${d}" stroke="url(#${id}t)" clip-path="url(#${id}n)"/>
+<line class="cd-nowline" x1="0" x2="0" y1="0" y2="100"/></svg>`;
+    // the labels mark today's own warmest and coldest hour (the 25th point is tomorrow's midnight)
+    const today = temps.slice(0, 24), tHi = Math.max(...today), tLo = Math.min(...today);
+    const iMax = today.indexOf(tHi), iMin = today.indexOf(tLo);
+    const hiL = label('cd-hi', `↑${wxDeg(tHi)}°`, X(iMax)), loL = label('cd-lo', `↓${wxDeg(tLo)}°`, X(iMin));
+    hiL.style.top = `calc(${Y(tHi)}% - 1.45em)`; loL.style.top = `calc(${Y(tLo)}% - 1.45em)`;
+    shownSky = '';
+    plot.append(hiL, loL, h('span', 'cd-dot'));
+    const h12 = hour12();
+    const sun = (hr, glyph) => { const H = Math.floor(hr), M = Math.round((hr - H) * 60); return [emo(glyph, 'm'), ' ' + fmtClock(H, M)]; };
+    axis.replaceChildren(label('cd-tick', h12 ? '12 AM' : '00h', 0), label('cd-tick', h12 ? '12 PM' : '12h', 500),
+      ...(rise != null ? [label('cd-sun', sun(rise, '🌅'), X(rise))] : []),
+      ...(set != null ? [label('cd-sun', sun(set, '🌙'), X(set))] : []));
+    tick(now);
+  }
+  function tick(now) {
+    if (localDay(now) !== day) { update(); return; } // past midnight: tomorrow's hours
+    if (!temps) return;
+    const hr = now.getHours() + now.getMinutes() / 60, x = X(hr);
+    plot.querySelector('.cd-past')?.setAttribute('width', x);
+    const next = plot.querySelector('.cd-next');
+    next?.setAttribute('x', x); next?.setAttribute('width', 1000 - x);
+    const ln = plot.querySelector('.cd-nowline');
+    ln?.setAttribute('x1', x); ln?.setAttribute('x2', x);
+    const dot = plot.querySelector('.cd-dot');
+    if (dot) {
+      dot.style.left = x / 10 + '%'; dot.style.top = Y(tempAt(hr)) + '%';
+      // the marker is the sun between sunrise and sunset and the moon the rest of the day
+      const sky = rise == null || set == null || (hr >= rise && hr < set) ? 'day' : 'night';
+      if (sky !== shownSky) { shownSky = sky; dot.className = 'cd-dot ' + sky; dot.replaceChildren(emo(sky === 'day' ? '☀' : '🌙')); }
+    }
+  }
+  el.update = update;
+  el.tick = tick;
+  return el;
+}
 
 W.weather = {
   needs: ['weather'],

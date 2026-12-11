@@ -484,7 +484,7 @@ for (const [language, direction, periods] of [['ar', 'rtl', ['ص', 'م']], ['fa'
       daily: { temperature_2m_max: [19], temperature_2m_min: [11] },
     } }));
     await show(page, [
-      { id: 'clock', type: 'clock', x: 0, y: 0, w: 6, h: 4, options: { providers: [], align: 'center' } },
+      { id: 'clock', type: 'clock', x: 0, y: 0, w: 6, h: 4, options: { providers: [], align: 'center', style: 'classic' } }, // fork: the classic design (the default is the day line)
       { id: 'media', type: 'media', x: 6, y: 0, w: 6, h: 4 },
     ], { language, hour12: true });
     const clock = page.locator('.w-clock .clock');
@@ -557,7 +557,7 @@ for (const [language, direction, period] of [['ar', 'rtl', 'م'], ['fa', 'rtl', 
     } }));
     await show(page, [undefined, 'left', 'start'].map((align, i) => ({
       id: `start-${i}`, type: 'clock', x: (i % 2) * 6, y: Math.floor(i / 2) * 4,
-      w: 6, h: 4, options: { providers: [], align },
+      w: 6, h: 4, options: { providers: [], align, style: 'classic' }, // fork: alignment is the classic design's
     })), { language, hour12: true });
 
     const widgets = page.locator('.w-clock');
@@ -610,7 +610,7 @@ test('the clock alignment setting reads legacy left as Start and saves Center', 
   await page.waitForFunction(() => cfg && cfg.pages);
   await page.evaluate(() => {
     const p = curPage();
-    p.widgets.push({ id: 'align-test', type: 'clock', x: 0, y: 0, w: 6, h: 4 });
+    p.widgets.push({ id: 'align-test', type: 'clock', x: 0, y: 0, w: 6, h: 4, options: { style: 'classic' } }); // fork: Align shows for the classic design
     selWidget = p.widgets.length - 1;
     renderInspector();
   });
@@ -618,7 +618,7 @@ test('the clock alignment setting reads legacy left as Start and saves Center', 
   await expect(align).toHaveValue('start');
   await expect(align.locator('option')).toHaveText(['Start', 'Center']);
   await page.evaluate(() => {
-    curPage().widgets[selWidget].options = { align: 'left' };
+    curPage().widgets[selWidget].options = { align: 'left', style: 'classic' };
     renderInspector();
   });
   await expect(align).toHaveValue('start');
