@@ -18,6 +18,9 @@ public sealed class HueConfig
     /// <summary>SHA-256 of the certificate the bridge had when it was linked (Hue bridges sign their own): the key is only
     /// sent to that one.</summary>
     public string? Cert { get; set; }
+    /// <summary>Fork patch: the widget's brightness sliders change the light while the finger moves (a few times a second),
+    /// not only when it lifts. Off: one command when the finger lifts, as before.</summary>
+    public bool LiveBrightness { get; set; }
 
     internal static HueConfig Normalize(HueConfig? c)
     {
