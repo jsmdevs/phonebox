@@ -12,7 +12,7 @@ async function open(page, widgets, display = {}) {
   await page.goto('/panel/');
   await expect(page.locator('[data-wid="w0"] .clock')).toBeVisible();
 }
-const clock = (look, more = {}) => ({ id: 'w0', type: 'clock', x: 0, y: 0, w: 6, h: 4, options: { look, ...more } });
+const clock = (look, more = {}) => ({ id: 'w0', type: 'clock', x: 0, y: 0, w: 6, h: 4, options: { style: 'classic', look, ...more } }); // fork: the looks are the classic design's
 
 test('hour: the quarters fill one after the other', async ({ page }) => {
   await open(page, [clock('hour')]);
