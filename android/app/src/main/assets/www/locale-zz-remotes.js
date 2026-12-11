@@ -1,5 +1,6 @@
 'use strict';
-// Fork patch: the remote controls' texts (widgets/remotes.js, remotes-settings.js), in English and Spanish.
+// Fork patch: the remote controls' texts (widgets/remotes.js, remotes-settings.js), in English and Spanish; also the
+// clock's "Day line" design option.
 // Loads after locale-zz-night.js and uses its deep merge (check-release.py parses the literal below).
 window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
   "en": {
@@ -248,7 +249,10 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "Lights one by one": "Luces una por una",
       "Only these (names, comma-separated; empty = all)": "Solo estas (nombres separados por comas; vacío = todas)",
       "Colour button": "Botón de color",
-      "Title (empty = default)": "Título (vacío = el de siempre)"
+      "Title (empty = default)": "Título (vacío = el de siempre)",
+      "Design": "Diseño",
+      "Day line (today's temperature)": "Línea del día (temperatura de hoy)",
+      "Classic": "Clásico"
     }
   }
 }));
