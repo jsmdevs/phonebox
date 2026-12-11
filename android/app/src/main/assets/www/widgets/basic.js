@@ -93,7 +93,8 @@ W.clock = {
     box.classList.toggle('clock-centered', !line && o.align === 'center');
     box.classList.toggle('clock-day', !!line);
     // (inside a wrapper: the widget box is the size container, and container queries style only what is inside it)
-    if (line) box.append(h('div', 'cd-wrap', h('div', 'cd-top', h('div', 'cd-main', status || '', clockEl, date || ''), wx), line));
+    // the status line spans the whole width, so the phone's battery is never cut off by the weather beside the time
+    if (line) box.append(h('div', 'cd-wrap', status || '', h('div', 'cd-top', h('div', 'cd-main', clockEl, date || ''), wx), line));
     else box.append(status || '', clockEl, date || '', wx || '');
     box.style.setProperty('--tf', (0.84 - (status ? 0.1 : 0) - (date ? 0.11 : 0) - (wx ? 0.2 : 0)).toFixed(2));
     let lineMinute = -1;
@@ -124,7 +125,7 @@ W.clock = {
 
 // ---------------------------------------------------------------- fork: the clock's day line
 // Today's temperature from midnight to midnight (the forecast's hours), night shaded between sunset and sunrise, a dot
-// at the present minute (a sun by day, a moon at night): the part already gone is a solid line, the rest dashed. Drawn in a 1000×100 box stretched to
+// at the present minute: the part already gone is a solid line, the rest dashed. Drawn in a 1000×100 box stretched to
 // the widget (the stroke keeps its width); the texts are HTML on top, so they are never stretched. Hidden while the
 // forecast has no hours for today (not loaded yet, or a day-old cache).
 let dayLineN = 0;
@@ -135,7 +136,7 @@ export function dayLine() {
   el.setAttribute('aria-hidden', 'true');
   const plot = h('div', 'cd-plot'), axis = h('div', 'cd-axis');
   el.append(plot, axis);
-  let temps = null, lo = 0, hi = 1, day = '', rise = null, set = null, shownSky = '';
+  let temps = null, lo = 0, hi = 1, day = '';
   const X = (hr) => hr / 24 * 1000;
   const Y = (c) => DL_BOT - (c - lo) / (hi - lo || 1) * (DL_BOT - DL_TOP);
   const localDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -163,13 +164,23 @@ export function dayLine() {
     temps = t24.length === 25 ? t24 : [...t24, t24[23]];
     lo = Math.min(...temps); hi = Math.max(...temps);
     const pts = temps.map((c, i) => [X(i), Y(c)]);
-    let d = `M${pts[0][0]},${pts[0][1].toFixed(1)}`;
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mx = (x0 + x1) / 2;
-      d += ` C${mx},${y0.toFixed(1)} ${mx},${y1.toFixed(1)} ${x1},${y1.toFixed(1)}`;
+    // a monotone curve through the hours (Fritsch–Carlson): smooth, and never above the warmest or below the coldest hour
+    const n = pts.length, dx = X(1), sl = [], m = [];
+    for (let i = 0; i < n - 1; i++) sl.push((pts[i + 1][1] - pts[i][1]) / dx);
+    for (let i = 0; i < n; i++) m.push(i === 0 ? sl[0] : i === n - 1 ? sl[n - 2] : sl[i - 1] * sl[i] <= 0 ? 0 : (sl[i - 1] + sl[i]) / 2);
+    for (let i = 0; i < n - 1; i++) {
+      if (sl[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / sl[i], b = m[i + 1] / sl[i], r = a * a + b * b;
+      if (r > 9) { const k = 3 / Math.sqrt(r); m[i] = k * a * sl[i]; m[i + 1] = k * b * sl[i]; }
+    }
+    const f = (v) => v.toFixed(1);
+    let d = `M${pts[0][0]},${f(pts[0][1])}`;
+    for (let i = 0; i < n - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      d += ` C${f(x0 + dx / 3)},${f(y0 + m[i] * dx / 3)} ${f(x1 - dx / 3)},${f(y1 - m[i + 1] * dx / 3)} ${x1},${f(y1)}`;
     }
     const di = w.daily?.time?.indexOf(day) ?? -1;
-    rise = di >= 0 ? hours(w.daily.sunrise?.[di]) : null; set = di >= 0 ? hours(w.daily.sunset?.[di]) : null;
+    const rise = di >= 0 ? hours(w.daily.sunrise?.[di]) : null, set = di >= 0 ? hours(w.daily.sunset?.[di]) : null;
     const night = rise != null && set != null
       ? `<rect class="cd-night" x="0" y="0" width="${X(rise)}" height="100"/><rect class="cd-night" x="${X(set)}" y="0" width="${1000 - X(set)}" height="100"/>` : '';
     plot.innerHTML = `<svg viewBox="0 0 1000 100" preserveAspectRatio="none">
@@ -185,8 +196,7 @@ ${night}<path class="cd-area" d="${d} L1000,100 L0,100 Z" fill="url(#${id}f)"/>
     const iMax = today.indexOf(tHi), iMin = today.indexOf(tLo);
     const hiL = label('cd-hi', `↑${wxDeg(tHi)}°`, X(iMax)), loL = label('cd-lo', `↓${wxDeg(tLo)}°`, X(iMin));
     hiL.style.top = `calc(${Y(tHi)}% - 1.45em)`; loL.style.top = `calc(${Y(tLo)}% - 1.45em)`;
-    shownSky = '';
-    plot.append(hiL, loL, h('span', 'cd-dot'));
+    plot.append(hiL, loL, h('i', 'cd-dot'));
     const h12 = hour12();
     const sun = (hr, glyph) => { const H = Math.floor(hr), M = Math.round((hr - H) * 60); return [emo(glyph, 'm'), ' ' + fmtClock(H, M)]; };
     axis.replaceChildren(label('cd-tick', h12 ? '12 AM' : '00h', 0), label('cd-tick', h12 ? '12 PM' : '12h', 500),
@@ -204,12 +214,7 @@ ${night}<path class="cd-area" d="${d} L1000,100 L0,100 Z" fill="url(#${id}f)"/>
     const ln = plot.querySelector('.cd-nowline');
     ln?.setAttribute('x1', x); ln?.setAttribute('x2', x);
     const dot = plot.querySelector('.cd-dot');
-    if (dot) {
-      dot.style.left = x / 10 + '%'; dot.style.top = Y(tempAt(hr)) + '%';
-      // the marker is the sun between sunrise and sunset and the moon the rest of the day
-      const sky = rise == null || set == null || (hr >= rise && hr < set) ? 'day' : 'night';
-      if (sky !== shownSky) { shownSky = sky; dot.className = 'cd-dot ' + sky; dot.replaceChildren(emo(sky === 'day' ? '☀' : '🌙')); }
-    }
+    if (dot) { dot.style.left = x / 10 + '%'; dot.style.top = Y(tempAt(hr)) + '%'; }
   }
   el.update = update;
   el.tick = tick;
