@@ -172,13 +172,13 @@ W.forecast = {
 // so the pager scrolls and the press ends in a pointercancel). A mouse drags at once. A tap that does not move counts as
 // a press at that point. Once armed, the drag keeps the finger: the page does not scroll under it.
 const HOLD_MS = 300, HOLD_SLOP = 8;
-function holdDrag(el, { start, move, end, cancel, instant = false }) {
+export function holdDrag(el, { start, move, end, cancel, instant = false }) { // fork: exported for widgets/hold-slider.js; y passed too
   let p = null; // { id, x, y, armed, timer } while pressed
   const drop = () => { if (p) clearTimeout(p.timer); p = null; };
   const arm = () => {
     if (!p || p.armed) return;
     if (!el.isConnected) { drop(); return; } // the layout was rebuilt under the finger: this slider is gone
-    if (start(p.x) === false) { drop(); return; }
+    if (start(p.x, p.y) === false) { drop(); return; }
     p.armed = true;
     haptic();
     try { el.setPointerCapture(p.id); } catch (_) {}
@@ -192,15 +192,15 @@ function holdDrag(el, { start, move, end, cancel, instant = false }) {
   });
   el.addEventListener('pointermove', (e) => {
     if (!p || e.pointerId !== p.id) return;
-    if (p.armed) { move(e.clientX); return; }
+    if (p.armed) { move(e.clientX, e.clientY); return; }
     if (Math.abs(e.clientX - p.x) > HOLD_SLOP || Math.abs(e.clientY - p.y) > HOLD_SLOP) drop(); // a swipe: the page takes it
   });
   el.addEventListener('pointerup', (e) => {
     if (!p || e.pointerId !== p.id) return;
-    const { armed, x } = p;
+    const { armed, x, y } = p;
     drop();
     if (armed) end();
-    else if (start(x) !== false) end(); // a tap
+    else if (start(x, y) !== false) end(); // a tap
   });
   el.addEventListener('pointercancel', (e) => {
     if (!p || e.pointerId !== p.id) return;
@@ -416,8 +416,8 @@ W.media = {
       vol.value = String(Math.round(f * 100));
       vol.dispatchEvent(new Event('input', { bubbles: true }));
     };
+    // fork: the volume waits for the same hold as the position bar, so a quick page swipe over it never changes the level
     const dropVol = holdDrag(q('.vol-guard'), {
-      instant: true,
       start: (x) => { if (vol.closest('.volume-unavailable')) return false; const pending = volSend; volAt(x); prevVolSend = pending; },
       move: volAt,
       end: () => vol.dispatchEvent(new Event('change', { bubbles: true })),

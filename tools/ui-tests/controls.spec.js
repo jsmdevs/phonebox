@@ -157,7 +157,7 @@ for (const layout of ['classic', 'big']) {
       expect(await slider.evaluate(el => getComputedStyle(el).direction)).toBe('rtl');
       const bounds = await widget.evaluate(el => {
         const outer = el.getBoundingClientRect();
-        return [...el.querySelectorAll('.deck-mic-big-slider, .deck-mic-big-mute')].map(control => {
+        return [...el.querySelectorAll('input.deck-mic-big-slider, .deck-mic-big-mute')].map(control => {
           const rect = control.getBoundingClientRect();
           return rect.left >= outer.left && rect.right <= outer.right;
         });
@@ -201,7 +201,7 @@ test('big microphone renders inside a Smart Stack', async ({ page }) => {
   await show(page, 'stack', { widgets: [{ type: 'microphone', options: { layout: 'big' } }] });
   const widget = page.locator('.stack-item.active .control-deck');
   await expect(widget).toHaveClass(/deck-mic-big/);
-  await expect(widget.locator('.deck-mic-big-slider')).toBeVisible();
+  await expect(widget.locator('input.deck-mic-big-slider')).toBeVisible();
   await expect(page.locator('.stack-item.active .empty')).toHaveCount(0);
 });
 
@@ -240,7 +240,7 @@ for (const { label, viewport, w, h, valuePosition } of [
     expect(Math.abs(centers.track - centers.thumb)).toBeLessThanOrEqual(1);
     const bounds = await widget.evaluate(el => {
       const outer = el.getBoundingClientRect();
-      return [...el.querySelectorAll('.deck-mic-big-slider, .deck-mic-big-mute, .deck-mic-big-mute svg')]
+      return [...el.querySelectorAll('input.deck-mic-big-slider, .deck-mic-big-mute, .deck-mic-big-mute svg')]
         .map(control => {
           const rect = control.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0 && rect.left >= outer.left
@@ -249,7 +249,7 @@ for (const { label, viewport, w, h, valuePosition } of [
     });
     expect(bounds).toEqual([true, true, true]);
     const faderStyle = await widget.locator('.deck-mic-big-fader').evaluate(el => {
-      const slider = el.querySelector('.deck-mic-big-slider');
+      const slider = el.querySelector('input.deck-mic-big-slider');
       const sliderRect = slider.getBoundingClientRect();
       const faderRect = el.getBoundingClientRect();
       return {

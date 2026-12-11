@@ -78,17 +78,14 @@ test('holding the position bar still, then moving, seeks on release', async ({ p
   expect(ms).toBeLessThan(60000); // about a quarter of 3:20
 });
 
-test('a quick swipe on the volume changes it; swiping outside turns the page', async ({ page }) => {
+test('a quick swipe that starts on the volume does not change it (fork: same hold as the position bar)', async ({ page }) => {
+  // the hold timer runs on a fake clock that never reaches 300 ms here, so a slow machine can't arm the swipe
+  await page.clock.install();
   const from = await center(guard(page), 0.9);
   await touch(page, from, { x: from.x - 520, y: from.y });
-  await expect.poll(() => calls(page, '/volume?level=')).toHaveLength(1);
-  const level = Number(new URL((await calls(page, '/volume?level='))[0], 'http://x').searchParams.get('level'));
-  expect(level).toBeLessThan(20);
-  expect(await scrolled(page)).toBe(0);
-
-  // swiping outside the volume guard still turns the page
-  await touch(page, { x: from.x, y: from.y - 60 }, { x: from.x - 520, y: from.y - 60 });
-  await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(400);
+  expect(await calls(page, '/volume?level=')).toEqual([]);
+  await expect.poll(() => scrolled(page)).toBeGreaterThan(0); // the page turned
 });
 
 test('holding the volume still, then moving, changes it', async ({ page }) => {

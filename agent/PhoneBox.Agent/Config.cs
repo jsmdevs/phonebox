@@ -222,6 +222,7 @@ public sealed class AgentConfig
             .Select(c => new WidgetConfig { Type = c.Type }))).Any(w => w.Type == "hadash") ? new { url = HaAddress.ForPhone(HomeAssistant.Url), alternatives = HaAddress.Alternatives(HaAddress.ForPhone(HomeAssistant.Url)) } : null,
         // MQTT widget actions: the name, the kind and a slider's range of those an MQTT widget on an enabled page this phone
         // shows lists with its control option on. The topics, payloads, QoS and retain flags stay on this computer
+        hue = new { liveBrightness = Hue.LiveBrightness }, // fork patch: the Hue widget's live brightness (nothing secret)
         mqttActions = MqttActions.ForPhone(Mqtt, PagesFor(deviceId).Where(p => p.Enabled).SelectMany(p => p.Widgets ?? [])
             .SelectMany(w => new[] { w }.Concat(StackWidgets.Children(w).Where(c => c.Enabled).Select(c => new WidgetConfig { Type = c.Type, Options = c.Options })))),
     };
