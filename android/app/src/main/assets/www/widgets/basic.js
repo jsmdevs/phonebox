@@ -505,7 +505,7 @@ W.media = {
         volSentAt = Date.now();
         if (toPhone) phoneVolume(Number(level)); else api((perApp ? '/media/volume' : '/volume') + '?level=' + level, 'POST').catch(() => {});
       };
-      if (!liveVol) volTimer = setTimeout(volSend, 120);
+      if (!liveVol) volTimer = setTimeout(() => { volTimer = 0; volSend?.(); }, 120); // back to 0 once it ran: a switch to live must not see an old timer
       else if (!volTimer) volTimer = setTimeout(() => { volTimer = 0; volSend?.(); }, Math.max(0, volSentAt + 100 - Date.now()));
     });
     const releaseVolumeDrag = () => {

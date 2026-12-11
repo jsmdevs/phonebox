@@ -77,3 +77,18 @@ test('on: a slow held drag sends the level while the finger moves, ending where 
   expect(l.at(-1)).toBeGreaterThan(80);
   expect(l[0]).toBeLessThan(l.at(-1));
 });
+
+test('turned on after a drag with it off, without reloading: still sends while moving, and a tap still works', async ({ page }) => {
+  await setup(page, false);
+  await slowDrag(page);
+  await page.waitForTimeout(400);
+  expect(await levels(page)).toHaveLength(1);
+  await page.evaluate(async () => { const m = await import('/panel/main.js'); m.cfg.display = { ...m.cfg.display, liveVolume: true }; });
+  await page.evaluate(() => { window.__calls = []; });
+  await slowDrag(page);
+  await page.waitForTimeout(400);
+  expect((await levels(page)).length).toBeGreaterThan(2);
+  await page.evaluate(() => { window.__calls = []; });
+  await page.touchscreen.tap(...Object.values(await center(guard(page), 0.5)));
+  await expect.poll(async () => (await levels(page)).length).toBe(1);
+});
