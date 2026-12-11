@@ -252,6 +252,8 @@ public static class Lan
         // the Numpad widget: one of its 17 fixed keypad key ids, pressed only for a Numpad widget on an enabled page of
         // this phone with its own control option on (the agent checks both and maps the id to the key)
         || path.StartsWithSegments("/api/numpad")
+        // fork patch, Game Bar widget (each request names its widget, checked against this phone's enabled pages)
+        || path == "/api/gamebar" || path.StartsWithSegments("/api/gamebar")
         // the phone app's own update for a phone without a USB data connection (#1274): the APK of the latest release, as
         // checked against its SHA256SUMS, only for an Android app older than it. No parameters, so nothing else is served
         || path == "/api/app/apk"

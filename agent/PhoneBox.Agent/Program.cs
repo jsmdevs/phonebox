@@ -110,6 +110,7 @@ builder.Services.AddSingleton(configStore);
 builder.Services.AddSingleton(endpoint);
 builder.Services.AddSingleton(usb);
 builder.Services.AddSingleton<AudioControl>();
+builder.Services.AddSingleton<GameBar>(); // fork patch: Game Bar widget
 builder.Services.AddSingleton<AppCatalog>();
 builder.Services.AddSingleton(_ => new ShortcutIconUploads(Path.Combine(configDir, "icons")));
 builder.Services.AddSingleton(_ => new OutputIcons(Path.Combine(configDir, "icons", "outputs")));
@@ -1240,6 +1241,18 @@ app.MapGet("/api/jellyfin/poster", async (string? id, JellyfinMonitor jellyfin, 
 });
 app.MapPost("/api/jellyfin/test", async (JellyfinConfig body, JellyfinMonitor jellyfin, CancellationToken ct) =>
     Results.Json(await jellyfin.Test(body, ct)));
+// Fork patch, Game Bar widget: the last capture and a recording in progress (read from the captures folder), and the
+// Game Bar's own shortcuts pressed on this computer; both only for a Game Bar widget on an enabled page of the asking phone.
+app.MapGet("/api/gamebar", (string? widget, HttpRequest req, GameBar bar) =>
+{
+    var (status, body) = bar.State(req.Headers["X-PhoneBox-Device"].ToString(), widget);
+    return Results.Json(body, statusCode: status);
+});
+app.MapPost("/api/gamebar/{action}", (string action, string? widget, HttpRequest req, GameBar bar) =>
+{
+    var (status, body) = bar.Act(req.Headers["X-PhoneBox-Device"].ToString(), widget, action);
+    return Results.Json(body, statusCode: status);
+});
 // Computer time: the totals and top apps one widget shows. The whole list of recorded apps and Clear are for Settings and stay local.
 app.MapGet("/api/computer-time", (string? widget, HttpRequest req, ComputerTime time) =>
 {
