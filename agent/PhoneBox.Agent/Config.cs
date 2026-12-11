@@ -377,6 +377,9 @@ public sealed class DisplayConfig
     public string FinishVibrationStrength { get; set; } = "default";
     /// <summary>Vibrate when the panel is touched (buttons, the Trackpad). false turns every touch vibration off (fork patch).</summary>
     public bool TouchVibration { get; set; } = true;
+    /// <summary>Fork patch: the media widget's volume follows the finger while it moves (one level each 100 ms), not only
+    /// once it stops. Off by default.</summary>
+    public bool LiveVolume { get; set; }
     /// <summary>Show a message when a session finishes. The "needs input" message always shows.</summary>
     public bool FinishToast { get; set; } = true;
     /// <summary>How long that message stays, in seconds (3-30); 0 keeps it until it is tapped (#1164).</summary>

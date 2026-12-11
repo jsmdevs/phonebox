@@ -3828,6 +3828,7 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "s.wear.title": "Descansos anti burn-in",
       "s.new.badge": "Nueva función",
       "s.display.touchVibration": "Vibrar al tocar el panel (botones, el Trackpad)",
+      "s.display.liveVolume": "Ahora suena: cambiar el volumen mientras deslizo (no solo cuando el dedo se detiene)",
       "s.new.forkHint": "Una función propia de tu fork. Se quita cuando abrís este ajuste.",
       "s.lhm.forkInstall": "Tu fork lo puede instalar por vos y dejarlo arrancando solo con Windows: en la carpeta de PhoneBox corré",
       "s.new.upstreamHint": "Nueva desde la última vez que miraste, llegó con una versión nueva de PhoneBox. Se quita cuando abrís este ajuste.",

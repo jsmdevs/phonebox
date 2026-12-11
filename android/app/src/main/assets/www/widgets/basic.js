@@ -479,9 +479,9 @@ W.media = {
       seekTimer = setTimeout(() => endScrub(true), 350); // a run of key presses seeks once
     });
     const paintVol = (v) => { vol.style.setProperty('--p', v + '%'); q('.vol-val').textContent = v; };
-    let volSend = null, prevVolSend = null;
+    let volSend = null, prevVolSend = null, volSentAt = 0;
     const cancelVolumeDrag = () => {
-      clearTimeout(volTimer);
+      clearTimeout(volTimer); volTimer = 0;
       volSend = null;
       if (prevVolSend) { const f = prevVolSend; prevVolSend = null; f(); }
       clearTimeout(volumeRelease);
@@ -491,7 +491,10 @@ W.media = {
       clearTimeout(volumeRelease);
       setVolDragging(vol, true);
       paintVol(vol.value);
-      clearTimeout(volTimer);
+      // fork patch (Settings > "change the volume while sliding", off by default): the newest level goes out each 100 ms
+      // while the finger moves; off, it waits until the slider has been still for 120 ms, as before
+      const liveVol = cfg?.display?.liveVolume === true;
+      if (!liveVol) { clearTimeout(volTimer); volTimer = 0; }
       const toPhone = !!media?.phone, level = vol.value, player = media?.app ?? ''; // bound to what the slider showed when it moved
       volSend = () => {
         volSend = null;
@@ -499,9 +502,11 @@ W.media = {
         // the computer player changed meanwhile (Chrome -> Spotify): this level was meant for the one shown, not the new one
         if (perApp && !toPhone && (media?.app ?? '') !== player) return; // only an app-volume write is tied to the player; a master write is not
         prevVolSend = null;
+        volSentAt = Date.now();
         if (toPhone) phoneVolume(Number(level)); else api((perApp ? '/media/volume' : '/volume') + '?level=' + level, 'POST').catch(() => {});
       };
-      volTimer = setTimeout(volSend, 120);
+      if (!liveVol) volTimer = setTimeout(volSend, 120);
+      else if (!volTimer) volTimer = setTimeout(() => { volTimer = 0; volSend?.(); }, Math.max(0, volSentAt + 100 - Date.now()));
     });
     const releaseVolumeDrag = () => {
       clearTimeout(volumeRelease);
