@@ -260,6 +260,7 @@ builder.Services.AddSingleton(sp => new GameCovers(sp.GetRequiredService<ILogger
     wanted: () => GameCovers.WantedBy(sp.GetRequiredService<ConfigStore>().Get())));
 builder.Services.AddSingleton<OtherGames>();
 builder.Services.AddSingleton(sp => new LyricsService(sp.GetRequiredService<ConfigStore>(), sp.GetRequiredService<ILogger<LyricsService>>()));
+builder.Services.AddSingleton(sp => new LyricsTranslator(sp.GetRequiredService<ILogger<LyricsTranslator>>())); // fork: lyrics translation
 AddMonitor<BatteryMonitor>(builder.Services);
 AddMonitor<RuleEngine>(builder.Services);
 AddMonitor<RuleScreenOff>(builder.Services);
@@ -1769,6 +1770,21 @@ app.MapGet("/api/lyrics", async (string? widget, HttpRequest req, MediaMonitor m
 // settings page only (not in Lan.AllowedOverLan): how many .lrc files the typed folder has; null when it can't be used
 app.MapPost("/api/lyrics/files", async (LyricsConfig folder, LyricsService lyrics, CancellationToken ct) =>
     Results.Json(new { files = await lyrics.CountFiles(folder.Folder, ct) }));
+// Fork: the same song's lyrics translated, for a Synced lyrics widget whose "Translate the lyrics" is on (off by default).
+// The lines go to Google Translate's free endpoint once per song and language (kept in memory and on disk).
+app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, LyricsService lyrics,
+    LyricsTranslator translator, ConfigStore store, CancellationToken ct) =>
+{
+    var device = req.Headers["X-PhoneBox-Device"].ToString();
+    var w = PanelWidgets.Find(store.Get(), device, widget, "lyrics");
+    if (LyricsTranslator.ModeOf(w) is null) return Results.Json(new LyricsTranslation("off"));
+    var shown = deck.EffectiveMedia(media.Snapshot());
+    if (shown?.App == "Internet Radio") shown = null;
+    var found = await lyrics.ForAsync(shown, device, widget, ct);
+    if (found.Status != "ok" || found.Instrumental && found.Synced is null && found.Plain is null)
+        return Results.Json(new LyricsTranslation(found.Status == "error" ? "error" : "none", Target: LyricsTranslator.TargetOf(w)));
+    return Results.Json(await translator.TranslateAsync(LyricsTranslator.LinesOf(found), LyricsTranslator.TargetOf(w), ct));
+});
 
 // The panel adds its own local battery separately. Only include reports from other phones.
 var batteryIds = new BatteryDeviceIds(configDir);
