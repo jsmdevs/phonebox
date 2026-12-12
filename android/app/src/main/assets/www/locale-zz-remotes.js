@@ -118,7 +118,13 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.noneFound": "No Hue bridge answered; type its address",
       "s.hue.press": "Press the round button on the Hue bridge now…",
       "s.hue.timeout": "The bridge's button was not pressed. Try again.",
-      "s.hue.live": "Change the brightness while sliding (sends a few commands a second to the bridge; off: one when you let go)"
+      "s.hue.live": "Change the brightness while sliding (sends a few commands a second to the bridge; off: one when you let go)",
+      "s.conn.forkWifiAuto": "Reconnect by itself (when this computer starts, or the connection drops, the phones below are looked for on the network and connected again; the phone must keep Wireless debugging on)",
+      "s.conn.forkWifiPhones": "Phones it reconnects (serial numbers)",
+      "s.conn.forkWifiPhonesHint": "Filled in by itself: a phone connected over Wi-Fi once is added. Delete a line and save to stop reconnecting that phone.",
+      "s.conn.forkWifiAutoOn": "Connected over Wi-Fi: {phones}",
+      "s.conn.forkWifiAutoWaiting": "Looking for: {phones} (is Wireless debugging on, on the same network?)",
+      "s.conn.forkWifiAutoLast": "Last reconnected: {phone} at {time}"
     }
   },
   "es": {
@@ -236,7 +242,13 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.noneFound": "No respondió ningún hub; escribí su dirección",
       "s.hue.press": "Apretá ahora el botón redondo del hub de Hue…",
       "s.hue.timeout": "No se apretó el botón del hub. Probá de nuevo.",
-      "s.hue.live": "Cambiar el brillo mientras deslizo (manda unos pocos comandos por segundo al hub; apagado: uno solo al soltar)"
+      "s.hue.live": "Cambiar el brillo mientras deslizo (manda unos pocos comandos por segundo al hub; apagado: uno solo al soltar)",
+      "s.conn.forkWifiAuto": "Reconectar solo (al prender la PC o si se corta la conexión, busca en la red los teléfonos de abajo y los vuelve a conectar; el teléfono tiene que dejar activada la depuración inalámbrica)",
+      "s.conn.forkWifiPhones": "Teléfonos que reconecta (números de serie)",
+      "s.conn.forkWifiPhonesHint": "Se completa solo: un teléfono que conectaste una vez por Wi-Fi queda en la lista. Borrá una línea y guardá para que deje de reconectarlo.",
+      "s.conn.forkWifiAutoOn": "Conectado por Wi-Fi: {phones}",
+      "s.conn.forkWifiAutoWaiting": "Buscando: {phones} (¿tiene la depuración inalámbrica activada y está en la misma red?)",
+      "s.conn.forkWifiAutoLast": "Última reconexión: {phone} a las {time}"
     },
     "catalog": {
       "Air conditioner": "Aire acondicionado",
