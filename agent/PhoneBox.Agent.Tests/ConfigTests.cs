@@ -1225,6 +1225,7 @@ public class LanTests
     [InlineData("/api/slack/x", false)]
     [InlineData("/api/slack/scopes", false)]
     [InlineData("/api/lyrics", true)]
+    [InlineData("/api/lyrics/translation", true)]
     [InlineData("/api/lyrics/search", false)]
     [InlineData("/api/llamaswap", true)]
     [InlineData("/api/push/temperature", true)]
