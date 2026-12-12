@@ -123,12 +123,13 @@ function AdbAll {   # adb sin -s
     $script:rc = $LASTEXITCODE; $o }
 
 # Los telefonos que el agente reconecta por Wi-Fi (Configuracion > Conexion del telefono > Wi-Fi ADB): si mDNS los ve
-# y adb no los tiene, adb connect a la direccion y puerto que anuncian ahora. Nada fijo: salen de la config.
+# y adb no los tiene, adb connect a la direccion y puerto que anuncian ahora. Nada fijo: salen de los telefonos que el
+# agente recuerda (su propia reconexion automatica, de upstream); esto solo cubre el rato en que el agente no corre.
 function Connect-RememberedPhones([string[]]$phones) {
     if (-not $phones) { return }
     $online = @(AdbAll devices | ForEach-Object { if ($_ -match '^(\S+)\s+device$') { $Matches[1] } })
     foreach ($line in (AdbAll mdns services)) {
-        if ($line -notmatch '^adb-(?<serial>[A-Za-z0-9._-]+)-[A-Za-z0-9]{6}\s+_adb-tls-connect\._tcp\.?\s+(?<ep>\S+)$') { continue }
+        if ($line -notmatch '^adb-(?<serial>[A-Za-z0-9._-]+)-[A-Za-z0-9]+\s+_adb-tls-connect\._tcp\.?\s+(?<ep>\S+)$') { continue }
         $ser = $Matches.serial; $ep = $Matches.ep
         if ($phones -notcontains $ser -or $online -contains $ep -or ($online | Where-Object { $_ -like "adb-$ser-*" })) { continue }
         Log "Reconectando $ser por Wi-Fi en $ep"
@@ -143,7 +144,12 @@ function Find-Phone {
     $cfg = $null
     try { $cfg = Get-Content (Join-Path $env:APPDATA 'PhoneBox\config.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
     $want = if ($cfg -and $cfg.deviceSerial) { "$($cfg.deviceSerial)".Trim() } else { '' }
-    $phones = @(if ($cfg -and $cfg.wirelessAdb -and $cfg.wirelessAdb.phones) { $cfg.wirelessAdb.phones })
+    # los telefonos recordados por el agente (Wi-Fi ADB > "Recordar este telefono"; wifi-adb-phones.json, sin secretos)
+    $phones = @()
+    try {
+        $remembered = Get-Content (Join-Path $env:APPDATA 'PhoneBox\wifi-adb-phones.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $phones = @($remembered | Where-Object { $_.hwSerial -and -not $_.disconnected } | ForEach-Object { "$($_.hwSerial)" })
+    } catch { }
     for ($i = 0; $i -lt 9; $i++) {
         $online = @(AdbAll devices | ForEach-Object { if ($_ -match '^(\S+)\s+device$') { $Matches[1] } })
         if ($want -and $online -contains $want) { return $want }
