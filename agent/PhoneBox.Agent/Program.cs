@@ -180,6 +180,7 @@ builder.Services.AddSingleton(sp => new LyricsService(sp.GetRequiredService<Conf
 AddMonitor<BatteryMonitor>(builder.Services);
 AddMonitor<RuleEngine>(builder.Services);
 AddMonitor<ChargeGuard>(builder.Services);
+AddMonitor<WirelessAdbKeeper>(builder.Services); // fork patch: reconnect Wi-Fi ADB phones by themselves
 // the phone's microphone into a virtual cable (off by default)
 AddMonitor<PhoneMic>(builder.Services);
 builder.Services.AddHostedService<Tray>();
@@ -434,6 +435,7 @@ app.MapPost("/api/phone/install", async (UpdateService upd) =>
 // Settings › Phone connection › Wi-Fi ADB: pair with Wireless debugging and connect adb to it (local only, like the routes
 // around it: not on the phone's allow-lists)
 WifiAdb.Map(app);
+WirelessAdbKeeper.Map(app); // fork patch
 app.MapPost("/api/update/check", async (UpdateService upd) => { await upd.CheckAsync(); return Results.Json(upd.Status()); });
 // Settings › Updates › See changelog (local only, like the other update routes: not on the phone's allow-lists)
 app.MapGet("/api/update/changelog", async (UpdateService upd, HttpRequest req, CancellationToken ct) =>
