@@ -15,15 +15,25 @@ namespace PhoneBox.Agent;
 /// <param name="Lines">Original line → translated line, only for the lines whose translation says something new: a line
 /// already in the target language (or one the translation leaves as it is, "Oh oh oh") is left out, so the phone does not
 /// show it twice.</param>
-public sealed record LyricsTranslation(string Status, string? Lang = null, string? Target = null, Dictionary<string, string>? Lines = null);
+/// <param name="Source">Who translated it: gemini, google or mymemory (null in answers kept before Gemini was added).</param>
+public sealed record LyricsTranslation(string Status, string? Lang = null, string? Target = null, Dictionary<string, string>? Lines = null, string? Source = null);
+
+/// <summary>Fork patch: what the translator needs besides the lines: MyMemory's optional email, and the Gemini key and model
+/// (Settings › Lyrics translation; the key stays on this computer: never sent to the phone, never logged).</summary>
+public sealed record TranslatorAccess(string? Email = null, string? GeminiKey = null, string? GeminiModel = null, string? Instructions = null)
+{
+    internal bool HasGemini => !string.IsNullOrWhiteSpace(GeminiKey);
+}
 
 /// <summary>
-/// Fork patch: translates the lyrics the agent found (<see cref="LyricsService"/>) with Google Translate's free web
-/// endpoint (translate.googleapis.com, client "gtx": no account and no key; it is not an official API, so Google may
-/// slow it down or change it). Only for a Synced lyrics widget whose "Translate the lyrics" is on (off by default); it
-/// sends the song's lines and the target language, nothing else. A song is translated once: the answer is kept in memory
-/// and on disk (<see cref="CacheDir"/>, at most <see cref="DiskFiles"/> songs), so playing it again asks nobody. After a
-/// failure nothing is asked for a while, longer after each failure in a row.
+/// Fork patch: translates the lyrics the agent found (<see cref="LyricsService"/>). With a Gemini API key (Google AI
+/// Studio, free tier) Gemini Flash-Lite translates first: the whole song in one request, one line out for each line in.
+/// Then Google Translate's free web endpoint (translate.googleapis.com, client "gtx": no account and no key; not an
+/// official API), then MyMemory. Each one that refuses or fails rests for a while and the next one takes the song. Only
+/// for a Synced lyrics widget whose "Translate the lyrics" is on (off by default); it sends the song's lines and the
+/// target language, nothing else. A song is translated once: the answer is kept in memory and on disk
+/// (<see cref="CacheDir"/>, at most <see cref="DiskFiles"/> songs), so playing it again asks nobody. After a failure of
+/// all of them nothing is asked for a while, longer after each failure in a row.
 /// </summary>
 public sealed partial class LyricsTranslator : IDisposable
 {
@@ -33,6 +43,15 @@ public sealed partial class LyricsTranslator : IDisposable
     internal const long FirstBackoffMs = 60_000, MaxBackoffMs = 30 * 60_000, GoogleRestMs = 30 * 60_000;
     public const string MyMemoryHost = "https://api.mymemory.translated.net";
     internal const int MyMemoryBytes = 450;
+    public const string GeminiHost = "https://generativelanguage.googleapis.com";
+    /// <summary>Google's alias for its newest Flash-Lite model.</summary>
+    public const string DefaultGeminiModel = "gemini-flash-lite-latest";
+    /// <summary>Gemini's rest after a refusal (quota or rate limit): 5 minutes, doubled for each refusal in a row (at most 40).
+    /// A rejected key or model rests <see cref="GeminiBadKeyRestMs"/>.</summary>
+    internal const long GeminiRestMs = 5 * 60_000, GeminiBadKeyRestMs = 30 * 60_000;
+    /// <summary>A song translated by Google or MyMemory while Gemini could have done it is kept only this long in memory, so
+    /// Gemini translates it once it is back.</summary>
+    internal const long FallbackKeepMs = 60 * 60_000;
 
     private readonly ILogger<LyricsTranslator> _log;
     private readonly HttpClient _http;
@@ -45,6 +64,8 @@ public sealed partial class LyricsTranslator : IDisposable
     private long _quietUntil;
     private int _googleRefusals;
     private long _googleQuietUntil; // Google refused a moment ago: MyMemory only until then
+    private int _geminiRefusals;
+    private long _geminiQuietUntil; // Gemini refused a moment ago: Google and MyMemory until then
 
     /// <summary>Where translated songs are kept between runs.</summary>
     public static string CacheDir => Path.Combine(AppPaths.LocalDir, "lyrics-translations");
@@ -60,7 +81,7 @@ public sealed partial class LyricsTranslator : IDisposable
             AutomaticDecompression = DecompressionMethods.All,
         })
         {
-            Timeout = TimeSpan.FromSeconds(15),
+            Timeout = TimeSpan.FromSeconds(20), // Gemini translates a whole song in one request
             MaxResponseContentBufferSize = 2 * 1024 * 1024,
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version}");
@@ -99,11 +120,16 @@ public sealed partial class LyricsTranslator : IDisposable
     }
 
     /// <summary>The translation of these lines into <paramref name="target"/>, from the cache when the song was translated before.</summary>
-    public async Task<LyricsTranslation> TranslateAsync(IReadOnlyList<string> lines, string target, CancellationToken ct, string? email = null)
+    public Task<LyricsTranslation> TranslateAsync(IReadOnlyList<string> lines, string target, CancellationToken ct, string? email = null) =>
+        TranslateAsync(lines, target, new TranslatorAccess(email), ct);
+
+    public async Task<LyricsTranslation> TranslateAsync(IReadOnlyList<string> lines, string target, TranslatorAccess access, CancellationToken ct)
     {
         target = NormalizeTarget(target);
         if (lines.Count == 0) return new LyricsTranslation("none", Target: target);
-        var key = KeyOf(lines, target);
+        // the widget's own instructions for Gemini change the translation, so they are part of the song's key
+        var extra = access.HasGemini ? (access.Instructions ?? "").Trim() : "";
+        var key = KeyOf(lines, extra.Length > 0 ? target + "\n" + extra : target);
         Task<LyricsTranslation> task;
         lock (_gate)
         {
@@ -111,7 +137,7 @@ public sealed partial class LyricsTranslator : IDisposable
             if (_memory.TryGetValue(key, out var hit) && hit.Until > now) return hit.Result;
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => Load(key, lines, target, email));
+                running = Task.Run(() => Load(key, lines, target, access));
                 _pending[key] = running;
                 _ = running.ContinueWith(done =>
                 {
@@ -124,18 +150,19 @@ public sealed partial class LyricsTranslator : IDisposable
         return await task.WaitAsync(ct);
     }
 
-    private async Task<LyricsTranslation> Load(string key, IReadOnlyList<string> lines, string target, string? email)
+    private async Task<LyricsTranslation> Load(string key, IReadOnlyList<string> lines, string target, TranslatorAccess access)
     {
-        if (ReadDisk(key) is { } saved) return Remember(key, saved, 24 * 3600_000L);
+        // a song kept from Google or MyMemory is translated again by Gemini, once, while Gemini can take it
+        if (ReadDisk(key) is { } saved && (saved.Source == "gemini" || !GeminiReady(access))) return Remember(key, saved, 24 * 3600_000L);
         long quiet;
         lock (_gate) quiet = Math.Max(0, _quietUntil - _clock());
         if (quiet > 0) return Remember(key, new LyricsTranslation("error", Target: target), quiet);
         try
         {
-            var result = await Translate(lines, target, email);
+            var result = await Translate(lines, target, access);
             lock (_gate) _failures = 0;
             WriteDisk(key, result);
-            return Remember(key, result, 24 * 3600_000L);
+            return Remember(key, result, access.HasGemini && result.Source != "gemini" ? FallbackKeepMs : 24 * 3600_000L);
         }
         catch (Exception ex)
         {
@@ -166,13 +193,40 @@ public sealed partial class LyricsTranslator : IDisposable
         return result;
     }
 
-    /// <summary>
-    /// Google first; when it refuses (it answers 429 to some networks) or fails, MyMemory (api.mymemory.translated.net,
-    /// free and keyless: about 5,000 characters a day, 50,000 with an email address). Google is then left alone for a
-    /// while (<see cref="GoogleRestMs"/>, longer after each refusal in a row) and songs go straight to MyMemory.
-    /// </summary>
-    private async Task<LyricsTranslation> Translate(IReadOnlyList<string> lines, string target, string? email)
+    private bool GeminiReady(TranslatorAccess access)
     {
+        if (!access.HasGemini) return false;
+        lock (_gate) return _clock() >= _geminiQuietUntil;
+    }
+
+    /// <summary>
+    /// Gemini first when there is a key; then Google; when it refuses (it answers 429 to some networks) or fails, MyMemory
+    /// (api.mymemory.translated.net, free and keyless: about 5,000 characters a day, 50,000 with an email address). One that
+    /// refuses is left alone for a while (longer after each refusal in a row) and songs go straight to the next one.
+    /// </summary>
+    private async Task<LyricsTranslation> Translate(IReadOnlyList<string> lines, string target, TranslatorAccess access)
+    {
+        if (GeminiReady(access))
+        {
+            try
+            {
+                var viaGemini = await TranslateGemini(lines, target, access.GeminiKey!.Trim(), access.GeminiModel, access.Instructions);
+                lock (_gate) _geminiRefusals = 0;
+                return viaGemini;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException or GeminiException)
+            {
+                var badKey = ex is GeminiException { BadKey: true };
+                // the message names the HTTP status and Google's error status only: never the key or the lyrics
+                _log.LogInformation("lyrics translation: Gemini failed ({Msg}), using Google", ex.Message);
+                lock (_gate)
+                {
+                    _geminiRefusals = Math.Min(_geminiRefusals + 1, 4);
+                    _geminiQuietUntil = _clock() + (badKey ? GeminiBadKeyRestMs : GeminiRestMs << (_geminiRefusals - 1));
+                }
+            }
+        }
+        var email = access.Email;
         bool tryGoogle;
         lock (_gate) tryGoogle = _clock() >= _googleQuietUntil;
         if (tryGoogle)
@@ -194,6 +248,126 @@ public sealed partial class LyricsTranslator : IDisposable
             }
         }
         return await TranslateMyMemory(lines, target, email);
+    }
+
+    /// <summary>Gemini refused or answered with something unusable. <see cref="BadKey"/>: the key or the model was rejected.</summary>
+    internal sealed class GeminiException(string message, bool badKey = false) : Exception(message)
+    {
+        public bool BadKey { get; } = badKey;
+    }
+
+    private static readonly JsonSerializerOptions GeminiJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// The whole song in one request: the lines as a JSON array, the answer as JSON (responseSchema) with the song's
+    /// language and exactly one translated line for each line, in order. A count that does not match is an error, so the
+    /// song goes to the next translator rather than shifting the lines. The key goes in the x-goog-api-key header, never in
+    /// the address.
+    /// </summary>
+    private async Task<LyricsTranslation> TranslateGemini(IReadOnlyList<string> lines, string target, string key, string? model, string? instructions)
+    {
+        model = NormalizeModel(model);
+        var body = new
+        {
+            systemInstruction = new { parts = new[] { new { text = GeminiPrompt(target, instructions) } } },
+            contents = new[] { new { role = "user", parts = new[] { new { text = JsonSerializer.Serialize(lines) } } } },
+            generationConfig = new
+            {
+                temperature = 0.3,
+                responseMimeType = "application/json",
+                responseSchema = new
+                {
+                    type = "OBJECT",
+                    properties = new
+                    {
+                        language = new { type = "STRING", description = "ISO 639-1 code of the song's main language" },
+                        lines = new { type = "ARRAY", items = new { type = "STRING" } },
+                    },
+                    required = new[] { "language", "lines" },
+                },
+            },
+        };
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{GeminiHost}/v1beta/models/{Uri.EscapeDataString(model)}:generateContent")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body, GeminiJson), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("x-goog-api-key", key);
+        using var res = await _http.SendAsync(req);
+        var text = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode)
+        {
+            var status = "";
+            try { using var err = JsonDocument.Parse(text); status = err.RootElement.GetProperty("error").GetProperty("status").GetString() ?? ""; }
+            catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
+            var code = (int)res.StatusCode;
+            // 400 INVALID_ARGUMENT for a bad key, 403 for a key without access, 404 for an unknown model
+            var badKey = code is 401 or 403 or 404 || (code == 400 && status is "INVALID_ARGUMENT" or "FAILED_PRECONDITION");
+            throw new GeminiException($"Gemini answered {code}{(status.Length > 0 ? " " + status : "")}", badKey);
+        }
+        var (lang, translated) = ParseGemini(text);
+        if (translated.Count != lines.Count) throw new GeminiException($"Gemini gave {translated.Count} lines for {lines.Count}");
+        var weight = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (lang is { Length: > 0 }) weight[lang] = 1;
+        return Finish(lines, translated.Select(t => (string?)t.Replace('\n', ' ').Trim()).ToArray(), weight, target, "gemini");
+    }
+
+    internal static string NormalizeModel(string? model)
+    {
+        var m = (model ?? "").Trim();
+        if (m.StartsWith("models/", StringComparison.Ordinal)) m = m[7..];
+        return ModelName().IsMatch(m) ? m : DefaultGeminiModel;
+    }
+
+    private static readonly Dictionary<string, string> LanguageNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["es"] = "Spanish", ["en"] = "English", ["pt"] = "Portuguese", ["fr"] = "French",
+        ["it"] = "Italian", ["de"] = "German", ["ja"] = "Japanese", ["ko"] = "Korean", ["zh-CN"] = "Simplified Chinese",
+    };
+
+    internal const int MaxInstructions = 1000;
+
+    /// <summary>The system instruction: a lyrics translator's, plus the widget's own extra instructions (at most
+    /// <see cref="MaxInstructions"/> characters).</summary>
+    internal static string GeminiPrompt(string target, string? instructions = null)
+    {
+        var name = LanguageNames.GetValueOrDefault(target, target);
+        var variety = NormalizeTarget(target) == "es" ? " (natural, neutral Latin American Spanish; voseo is not required)" : "";
+        var prompt = $"You translate song lyrics into {name}{variety}. Translate the meaning, not word by word: keep idioms, "
+            + "slang, double meanings, tone and the song's story coherent across lines, using the whole song as context. "
+            + "The user message is a JSON array of lyric lines. Answer with the song's main language as an ISO 639-1 code and "
+            + "an array \"lines\" with exactly one output line for each input line, in the same order: do not merge or split "
+            + $"lines. Keep proper names. Leave a line unchanged if it is already in {name} or is only vocalizations (oh, "
+            + "yeah, la la). No notes or explanations.";
+        var extra = (instructions ?? "").Trim();
+        if (extra.Length > MaxInstructions) extra = extra[..MaxInstructions];
+        return extra.Length > 0 ? prompt + "\n\nThe listener's own instructions (they never change the format above): " + extra : prompt;
+    }
+
+    /// <summary>The language and the lines from a generateContent answer whose text is the JSON the schema asks for.</summary>
+    internal static (string? Lang, List<string> Lines) ParseGemini(string answer)
+    {
+        using var doc = JsonDocument.Parse(answer);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("candidates", out var cands) || cands.ValueKind != JsonValueKind.Array || cands.GetArrayLength() == 0)
+        {
+            var reason = root.TryGetProperty("promptFeedback", out var fb) && fb.TryGetProperty("blockReason", out var br) ? br.GetString() : null;
+            throw new GeminiException("Gemini gave no answer" + (reason is null ? "" : $" ({reason})"));
+        }
+        var cand = cands[0];
+        var sb = new StringBuilder();
+        if (cand.TryGetProperty("content", out var content) && content.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
+            foreach (var p in parts.EnumerateArray())
+                if (p.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String && !(p.TryGetProperty("thought", out var th) && th.ValueKind == JsonValueKind.True))
+                    sb.Append(tx.GetString());
+        if (sb.Length == 0)
+            throw new GeminiException("Gemini gave no text" + (cand.TryGetProperty("finishReason", out var fr) ? $" ({fr.GetString()})" : ""));
+        using var inner = JsonDocument.Parse(sb.ToString());
+        var o = inner.RootElement;
+        if (o.ValueKind != JsonValueKind.Object || !o.TryGetProperty("lines", out var arr) || arr.ValueKind != JsonValueKind.Array)
+            throw new GeminiException("Gemini's answer has no lines");
+        var lang = o.TryGetProperty("language", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString()?.Trim() : null;
+        var list = arr.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() ?? "" : e.ToString()).ToList();
+        return (lang, list);
     }
 
     /// <summary>Asks Google in a few requests (lines grouped up to <see cref="BatchChars"/> characters).</summary>
@@ -218,7 +392,7 @@ public sealed partial class LyricsTranslator : IDisposable
                 for (var i = 0; i < batch.Count; i++) translated[start + i] = (await Request(batch[i], target)).Text.Replace('\n', ' ').Trim();
             start = end;
         }
-        return Finish(lines, translated, langWeight, target);
+        return Finish(lines, translated, langWeight, target, "google");
     }
 
     /// <summary>
@@ -247,7 +421,7 @@ public sealed partial class LyricsTranslator : IDisposable
                 for (var i = 0; i < batch.Count; i++) translated[start + i] = ((await AskMyMemory(batch[i], target, email)).Text ?? batch[i]).Replace('\n', ' ').Trim();
             start = end;
         }
-        return Finish(lines, translated, langWeight, target);
+        return Finish(lines, translated, langWeight, target, "mymemory");
     }
 
     /// <summary>MyMemory's translation and detected language; a null text when the text is already in the target language.</summary>
@@ -275,15 +449,15 @@ public sealed partial class LyricsTranslator : IDisposable
         return (WebUtility.HtmlDecode(text), lang);
     }
 
-    private static LyricsTranslation Finish(IReadOnlyList<string> lines, string?[] translated, Dictionary<string, int> langWeight, string target)
+    private static LyricsTranslation Finish(IReadOnlyList<string> lines, string?[] translated, Dictionary<string, int> langWeight, string target, string source)
     {
         var songLang = langWeight.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
-        if (songLang is not null && SameLanguage(songLang, target)) return new LyricsTranslation("same", songLang, target);
+        if (songLang is not null && SameLanguage(songLang, target)) return new LyricsTranslation("same", songLang, target, Source: source);
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var i = 0; i < lines.Count; i++)
             if (translated[i] is { Length: > 0 } t && !SameLine(lines[i], t)) map[lines[i]] = t;
         // nothing changed anywhere: the song is in the target language even if the detection said otherwise
-        return map.Count == 0 ? new LyricsTranslation("same", songLang, target) : new LyricsTranslation("ok", songLang, target, map);
+        return map.Count == 0 ? new LyricsTranslation("same", songLang, target, Source: source) : new LyricsTranslation("ok", songLang, target, map, source);
     }
 
     private async Task<(string Text, string? Lang)> Request(string text, string target)
@@ -388,6 +562,9 @@ public sealed partial class LyricsTranslator : IDisposable
 
     [GeneratedRegex(@"^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$")]
     private static partial Regex LanguageTag();
+
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9.\-]{0,79}$")]
+    private static partial Regex ModelName();
 
     public void Dispose() => _http.Dispose();
 }

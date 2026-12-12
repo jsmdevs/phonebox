@@ -1530,7 +1530,7 @@
       if (w?.options?.lookup !== true || player.track > 1) return json({ status: 'none' });
       const lines = {};
       for (const [, l] of DEMO_LYRICS) if (l && !l.startsWith('Ooh')) lines[l] = `ES: ${l}`;
-      return json({ status: 'ok', lang: 'en', target: w.options.translateTo || 'es', lines });
+      return json({ status: 'ok', lang: 'en', target: w.options.translateTo || 'es', lines, source: 'gemini' });
     }
     if (path === '/api/steam/avatar') {
       const ada = q.get('id') === '76561198000000001';
