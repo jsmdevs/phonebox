@@ -917,6 +917,15 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         </div>
       </div>
 
+      <div class="card" data-area="connections">
+        <h3 data-i18n="s.lyricsTr.title">Lyrics translation</h3>
+        <p class="hint" style="margin:0 0 12px" data-i18n="s.lyricsTr.hint">For the Synced lyrics widget's "Translate the lyrics". With a Gemini API key (free at aistudio.google.com, Get API key), Gemini translates each new song first: the whole song in one request, its lines only. Without a key, or when Gemini refuses (its free daily limit), Google Translate and then MyMemory translate it. The key stays on this computer: it goes only to Google's Gemini API, never to the phone or the log.</p>
+        <div class="grid2">
+          <div class="field"><label for="geminiKeyInput" data-i18n="s.lyricsTr.key">Gemini API key</label><input id="geminiKeyInput" type="password" data-bind="translation.geminiKey" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="geminiModelInput" data-i18n="s.lyricsTr.model">Gemini model (empty: gemini-flash-lite-latest)</label><input id="geminiModelInput" type="text" data-bind="translation.geminiModel" autocomplete="off" spellcheck="false" placeholder="gemini-flash-lite-latest"></div>
+        </div>
+      </div>
+
       <div class="card" data-status="slack.enabled" data-area="connections">
         <h3 data-i18n="s.slack.title">Slack</h3>
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="slack.enabled" aria-labelledby="slackEnabledLabel"><span></span></label> <span id="slackEnabledLabel" data-i18n="s.slack.enable">Connect Slack (for the Slack widget)</span></div>
@@ -8045,7 +8054,7 @@ function bindIndex() {
 // own features say so (FORK_FEATURES, kept by hand with each patch); anything else is new because this browser has
 // not seen it before, so a merge of a newer PhoneBox marks its new settings and cards by itself. A card's pills go
 // once you have opened it and moved on. UPSTREAM_SEED: what the v0.10.14 merge brought, before these pills existed, then v0.11.0 and v0.11.1.
-const FORK_FEATURES = new Set(["display.liveVolume", "hue.liveBrightness", "display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region", "pcPower.overlay", "pcPower.watch", "fork:aircon", "fork:acfull", "fork:room", "fork:hue"]);
+const FORK_FEATURES = new Set(["display.liveVolume", "hue.liveBrightness", "display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region", "pcPower.overlay", "pcPower.watch", "fork:aircon", "fork:acfull", "fork:room", "fork:hue", "translation.geminiKey", "translation.geminiModel"]);
 const UPSTREAM_SEED = new Set(["bambu.enabled", "batteries.corsair", "bridge.clipboard", "bridge.copyCodes", "bridge.notifications", "charge.reminderAutoDismiss", "charge.reminders", "claude.answerQuestions", "claude.replyOnStop", "claude.typedAnswers", "display.approvalSound", "display.approvalTone", "display.controlsSide", "display.eInk", "display.finishToastSec", "display.finishTone", "display.noShadows", "display.notifySound", "display.notifyTone", "display.rotationSec", "display.standby", "display.standbyGraceSec", "display.weekStart", "display.widgetFill", "gentleShell.phoneApprovals", "gentleShell.sessions", "gentleShell.shareSessionTitles", "ignoredDeviceSerials", "klipper.enabled", "libreHardwareMonitorPort", "llamaSwap.refreshSeconds", "llamaSwap.url", "mqtt.caFile", "mqtt.cleanSession", "mqtt.clientId", "mqtt.enabled", "mqtt.host", "mqtt.keepAliveSec", "mqtt.pinnedFingerprint", "mqtt.port", "mqtt.tls", "mqtt.transport", "mqtt.username", "mqtt.webSocketPath", "mqtt.willPayload", "mqtt.willRetain", "mqtt.willTopic", "night.torch", "night.torchMin", "nvidiaSmi", "octoPrint.enabled", "pi.phoneApprovals", "pi.sessions", "pi.shareSessionTitles", "slack.enabled", "stocks", "vibe.phoneApprovals", "vibe.sessions", "vibe.shareSessionTitles", "vibe.timeoutSec", "websites.enabled", "websites.everySec", "workBuddy.alwaysAllow", "workBuddy.alwaysCountdownSec", "workBuddy.onlyWhenAway", "workBuddy.phoneApprovals", "workBuddy.progressDetail", "workBuddy.sessions", "workBuddy.shareSessionTitles", "workBuddy.showProgress", "workBuddy.showUsage", "workBuddy.timeoutSec", "computerTime.enabled", "computerTime.idleMin", "computerTime.ignore", "display.finishVibrationPattern", "display.finishVibrationStrength", "display.pixelShiftDistance", "trello.enabled", "up:themeDepth", "up:wallpaperCrop", "up:customFont", "cameras.extensions", "cline.sessions", "cline.shareSessionTitles", "commandCode.sessions", "commandCode.shareSessionTitles", "computerNotifications.apps", "computerNotifications.enabled", "computerNotifications.titleOnly", "display.confirmHighRiskSecondTap", "display.networkSpeedUnit", "gitea.enabled", "hermes.office", "hermes.sessions", "hermes.shareSessionTitles", "hermes.shareTaskTitles", "hermes.taskLimit", "jellyfin.enabled", "lan.extraHosts", "mail.enabled", "mail.everySec", "mediaArtworkOrigin", "minimaxCode.sessions", "minimaxCode.shareSessionTitles", "port", "wifiAdb.autoConnect", "zcode.sessions", "zcode.shareSessionTitles", "up:themeSystem"]);
 const NEW_KEY = 'pb-new-seen';
 const FORK_CPU_SENSORS = 'fork:cpuSensors'; // fork: the CPU sensors line under LibreHardwareMonitor (layout page)
@@ -8103,7 +8112,7 @@ function renderNewBadges() {
   if (!newSeen.slugs.has(FORK_CPU_SENSORS)) $('lhmFork')?.append(newPill('fork'));
 }
 // Fork: a widget option the fork added gets the pill next to its name in the widget inspector until it is changed once.
-const FORK_WIDGET_OPTIONS = new Set(['clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail']);
+const FORK_WIDGET_OPTIONS = new Set(['clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle']);
 const forkOptionId = (w, o) => `fork:w:${w.type}.${o.key}`;
 function forkOptionLabel(w, o, label) {
   if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`)) return label;

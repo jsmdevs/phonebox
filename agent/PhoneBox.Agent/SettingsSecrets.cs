@@ -25,6 +25,7 @@ internal static class SettingsSecrets
         ("photos", "immichKey"),
         ("tuya", "accessSecret"),
         ("hue", "key"),
+        ("translation", "geminiKey"), // fork patch
     ];
 
     /// <summary>A same-origin fetch by the settings page, as browsers mark it. The phone's proxy and scripts send no such headers.</summary>
@@ -62,6 +63,8 @@ internal static class SettingsSecrets
             obs.Password = Or(obs.Password, oldObs.Password, SameAddress(ObsAddress(obs.Url), ObsAddress(oldObs.Url)));
         if (proposed.Discord is { } discord && stored.Discord is { } oldDiscord)
             discord.ClientSecret = Or(discord.ClientSecret, oldDiscord.ClientSecret);
+        if (proposed.Translation is { } translation && stored.Translation is { } oldTranslation)
+            translation.GeminiKey = Or(translation.GeminiKey, oldTranslation.GeminiKey); // fork patch
         if (proposed.Steam is { } steam && stored.Steam is { } oldSteam)
             steam.ApiKey = Or(steam.ApiKey, oldSteam.ApiKey);
         if (proposed.Tuya is { } tuya && stored.Tuya is { } oldTuya)
