@@ -211,7 +211,7 @@ public static class Lan
         // it (browser panels are cut by the Origin check, the webhook key is not an IsWebhook path), never the URL body.
         || path == "/api/opencode/chat"
         // the Synced lyrics widget: the playing track's lyrics (LRCLIB is asked only for a widget with its lookup on)
-        || path == "/api/lyrics" || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
+        || path == "/api/lyrics" || path == "/api/lyrics/translation" /* fork: its translation */ || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
         // the Basalt widget: the engine's status and its own numbers (speed, slot and cache pressure, totals,
         // the expert map) - aggregates only, nothing from a chat. The address and API key stay on this computer;
         // the engine is asked for its metrics by the agent alone.
