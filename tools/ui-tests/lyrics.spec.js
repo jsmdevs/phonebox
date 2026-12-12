@@ -234,3 +234,33 @@ test('a tap on a synced line plays the song from that line, after the timing off
   await expect(sixth).toHaveClass(/\bnow\b/);
   expect(errors).toEqual([]);
 });
+
+// fork: "Translate the lyrics" (off by default) shows only the translation, or the original with it below; a line whose
+// translation says nothing new (the demo's "Ooh" lines) is shown once
+test('the lyrics can be shown translated, or with the translation below each line', async ({ page }) => {
+  const errors = watchErrors(page);
+  await showPage(page, [{ id: 'l', type: 'lyrics', x: 0, y: 0, w: 12, h: 6, options: { lookup: true, translate: 'both' } }]);
+  const lyrics = page.locator('.w-lyrics');
+  await expect(lyrics).toHaveClass(/timed/);
+  const first = lyrics.locator('.ly-line', { hasText: 'Wires hum beneath the city glow' }).first();
+  await expect(first.locator('.ly-tr')).toHaveText('ES: Wires hum beneath the city glow');
+  await expect(first.locator('.ly-orig')).toHaveText('Wires hum beneath the city glow');
+  const ooh = lyrics.locator('.ly-line', { hasText: 'Ooh, the line is open' });
+  await expect(ooh.locator('.ly-tr')).toHaveCount(0);
+  await expect(lyrics.locator('.ly-credit')).toHaveText('LRCLIB · Google');
+
+  await showPage(page, [{ id: 'l', type: 'lyrics', x: 0, y: 0, w: 12, h: 6, options: { lookup: true, translate: 'only' } }]);
+  await expect(lyrics.locator('.ly-line', { hasText: 'ES: Wires hum beneath the city glow' })).toHaveCount(1);
+  await expect(lyrics.locator('.ly-tr')).toHaveCount(0);
+  await expect(lyrics.locator('.ly-line', { hasText: /^Ooh, the line is open$/ })).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('without the translation option the lyrics are not translated', async ({ page }) => {
+  await showPage(page, [{ id: 'l', type: 'lyrics', x: 0, y: 0, w: 12, h: 6, options: { lookup: true } }]);
+  const lyrics = page.locator('.w-lyrics');
+  await expect(lyrics).toHaveClass(/timed/);
+  await expect(lyrics.locator('.ly-tr')).toHaveCount(0);
+  await expect(lyrics.locator('.ly-line', { hasText: 'ES:' })).toHaveCount(0);
+  expect((await page.evaluate(() => fetch('/agent/api/lyrics/translation?widget=test%2Fl').then((r) => r.json()))).status).toBe('off');
+});

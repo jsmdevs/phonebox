@@ -1,6 +1,6 @@
 'use strict';
 // Fork patch: the remote controls' texts (widgets/remotes.js, remotes-settings.js), in English and Spanish; also the
-// clock's "Day line" design option.
+// clock's "Day line" design option and the Synced lyrics translation.
 // Loads after locale-zz-night.js and uses its deep merge (check-release.py parses the literal below).
 window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData || {}, {
   "en": {
@@ -118,7 +118,8 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.noneFound": "No Hue bridge answered; type its address",
       "s.hue.press": "Press the round button on the Hue bridge now…",
       "s.hue.timeout": "The bridge's button was not pressed. Try again.",
-      "s.hue.live": "Change the brightness while sliding (sends a few commands a second to the bridge; off: one when you let go)"
+      "s.hue.live": "Change the brightness while sliding (sends a few commands a second to the bridge; off: one when you let go)",
+      "w.lyrics.trError": "The translation is unavailable right now"
     }
   },
   "es": {
@@ -236,7 +237,8 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.noneFound": "No respondió ningún hub; escribí su dirección",
       "s.hue.press": "Apretá ahora el botón redondo del hub de Hue…",
       "s.hue.timeout": "No se apretó el botón del hub. Probá de nuevo.",
-      "s.hue.live": "Cambiar el brillo mientras deslizo (manda unos pocos comandos por segundo al hub; apagado: uno solo al soltar)"
+      "s.hue.live": "Cambiar el brillo mientras deslizo (manda unos pocos comandos por segundo al hub; apagado: uno solo al soltar)",
+      "w.lyrics.trError": "La traducción no está disponible ahora"
     },
     "catalog": {
       "Air conditioner": "Aire acondicionado",
@@ -252,7 +254,21 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "Title (empty = default)": "Título (vacío = el de siempre)",
       "Design": "Diseño",
       "Day line (today's temperature)": "Línea del día (temperatura de hoy)",
-      "Classic": "Clásico"
+      "Classic": "Clásico",
+      "Translate the lyrics (sends the song's lines to Google Translate: free, no account)": "Traducir la letra (manda las líneas de la canción a Google Traductor: gratis, sin cuenta)",
+      "Don't translate": "No traducir",
+      "Only the translation": "Solo la traducción",
+      "Original with the translation below": "Original con la traducción debajo",
+      "Translate into (a line already in this language is shown once)": "Idioma de la traducción (una línea que ya está en ese idioma se muestra una sola vez)",
+      "Spanish": "Español",
+      "English": "Inglés",
+      "Portuguese": "Portugués",
+      "French": "Francés",
+      "Italian": "Italiano",
+      "German": "Alemán",
+      "Japanese": "Japonés",
+      "Korean": "Coreano",
+      "Chinese (simplified)": "Chino (simplificado)"
     }
   }
 }));
