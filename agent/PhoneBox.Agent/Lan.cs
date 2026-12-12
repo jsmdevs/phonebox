@@ -206,7 +206,7 @@ public static class Lan
         // stays local; this is the paired phone operation that needs the allow-list entry.
         || path == "/api/conversation/process"
         // the Synced lyrics widget: the playing track's lyrics (LRCLIB is asked only for a widget with its lookup on)
-        || path == "/api/lyrics" || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
+        || path == "/api/lyrics" || path == "/api/lyrics/translation" /* fork: its translation */ || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
         // a plugin's bundle (#40): its widget documents, declared reads and strings, served only for a plugin that is on, whose
         // files match what the user approved and that a widget on an enabled page uses, with one uniform 404 otherwise. An
         // exact path: /api/plugins/* (installing, approving, switching) stays local
