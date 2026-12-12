@@ -120,7 +120,11 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.timeout": "The bridge's button was not pressed. Try again.",
       "s.hue.live": "Change the brightness while sliding (sends a few commands a second to the bridge; off: one when you let go)",
       "w.lyrics.trError": "The translation is unavailable right now",
-      "w.lyrics.translating": "Translating…"
+      "w.lyrics.translating": "Translating…",
+      "s.lyricsTr.title": "Lyrics translation",
+      "s.lyricsTr.hint": "For the Synced lyrics widget's \"Translate the lyrics\". With a Gemini API key (free at aistudio.google.com, Get API key), Gemini translates each new song first: the whole song in one request, its lines only. Without a key, or when Gemini refuses (its free daily limit), Google Translate and then MyMemory translate it. The key stays on this computer: it goes only to Google's Gemini API, never to the phone or the log.",
+      "s.lyricsTr.key": "Gemini API key",
+      "s.lyricsTr.model": "Gemini model (empty: gemini-flash-lite-latest)"
     }
   },
   "es": {
@@ -240,7 +244,11 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.timeout": "No se apretó el botón del hub. Probá de nuevo.",
       "s.hue.live": "Cambiar el brillo mientras deslizo (manda unos pocos comandos por segundo al hub; apagado: uno solo al soltar)",
       "w.lyrics.trError": "La traducción no está disponible ahora",
-      "w.lyrics.translating": "Traduciendo…"
+      "w.lyrics.translating": "Traduciendo…",
+      "s.lyricsTr.title": "Traducción de letras",
+      "s.lyricsTr.hint": "Para \"Traducir la letra\" del widget Letras sincronizadas. Con una clave de la API de Gemini (gratis en aistudio.google.com, Get API key), Gemini traduce primero cada canción nueva: la canción entera en un pedido, solo sus líneas. Sin clave, o cuando Gemini no responde (su límite gratis por día), la traducen Google Traductor y después MyMemory. La clave queda en esta computadora: va solo a la API de Gemini de Google, nunca al teléfono ni al registro.",
+      "s.lyricsTr.key": "Clave de la API de Gemini",
+      "s.lyricsTr.model": "Modelo de Gemini (vacío: gemini-flash-lite-latest)"
     },
     "catalog": {
       "Air conditioner": "Aire acondicionado",
@@ -257,8 +265,9 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "Design": "Diseño",
       "Day line (today's temperature)": "Línea del día (temperatura de hoy)",
       "Classic": "Clásico",
-      "Translate the lyrics (sends the song's lines to Google Translate, or to MyMemory when Google refuses: free, no account)": "Traducir la letra (manda las líneas de la canción a Google Traductor, o a MyMemory si Google no responde: gratis, sin cuenta)",
+      "Translate the lyrics (sends the song's lines to Gemini when Settings › Lyrics translation has a key, else to Google Translate or MyMemory: free)": "Traducir la letra (manda las líneas de la canción a Gemini si Configuración › Traducción de letras tiene una clave; si no, a Google Traductor o MyMemory: gratis)",
       "Your email for MyMemory, the backup translator (optional: raises its free limit from 5,000 to 50,000 characters a day; it is sent to MyMemory)": "Tu email para MyMemory, el traductor de respaldo (opcional: sube su límite gratis de 5.000 a 50.000 caracteres por día; se le manda a MyMemory)",
+      "Extra instructions for the AI translator (Gemini only; optional, e.g. 'use Rioplatense Spanish with voseo')": "Instrucciones extra para el traductor con IA (solo Gemini; opcional, por ejemplo 'usá español rioplatense con voseo')",
       "Don't translate": "No traducir",
       "Only the translation": "Solo la traducción",
       "Original with the translation below": "Original con la traducción debajo",
