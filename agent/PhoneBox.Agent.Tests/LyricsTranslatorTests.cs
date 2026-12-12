@@ -17,11 +17,25 @@ public sealed class LyricsTranslatorTests : IDisposable
     private sealed class Google(Func<string, string, (string Text, string Lang)> translate, HttpStatusCode code = HttpStatusCode.OK) : HttpMessageHandler
     {
         public List<string> Asked { get; } = [];
+        public List<string> MyMemoryAsked { get; } = [];
+        public HttpStatusCode GoogleCode { get; set; } = HttpStatusCode.OK;
+        public Func<string, string, (string Text, string Lang)>? MyMemory { get; set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var q = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
             lock (Asked) Asked.Add(q["q"]!);
             if (code != HttpStatusCode.OK) return Task.FromResult(new HttpResponseMessage(code));
+            if (request.RequestUri.Host.Contains("mymemory"))
+            {
+                MyMemoryAsked.Add(request.RequestUri.Query);
+                var target = q["langpair"]!.Split('|')[1];
+                var (mt, ml) = (MyMemory ?? translate)(q["q"]!, target);
+                var mm = ml == target
+                    ? new { responseData = new { translatedText = "PLEASE SELECT TWO DISTINCT LANGUAGES", detectedLanguage = (string?)null }, responseStatus = "403", quotaFinished = false }
+                    : new { responseData = new { translatedText = mt, detectedLanguage = (string?)ml }, responseStatus = "200", quotaFinished = false };
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(mm), Encoding.UTF8, "application/json") });
+            }
+            if (GoogleCode != HttpStatusCode.OK) return Task.FromResult(new HttpResponseMessage(GoogleCode));
             var (text, lang) = translate(q["q"]!, q["tl"]!);
             // like the real answer: one segment per sentence, the newlines kept inside them
             var parts = text.Split('\n');
@@ -66,6 +80,30 @@ public sealed class LyricsTranslatorTests : IDisposable
     }
 
     [Fact]
+    public async Task WhenGoogleRefusesMyMemoryTranslatesAndGoogleRests()
+    {
+        long now = 0;
+        var google = new Google(FakeEnglish) { GoogleCode = HttpStatusCode.TooManyRequests };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google, () => now);
+        var a = await tr.TranslateAsync(["I see the light", "Te quiero mucho"], "es", CancellationToken.None, "me@example.com");
+        Assert.Equal("ok", a.Status);
+        Assert.Equal(new Dictionary<string, string> { ["I see the light"] = "Veo la luz" }, a.Lines);
+        Assert.Contains("de=me%40example.com", google.MyMemoryAsked[0]);
+        // the next song goes straight to MyMemory while Google rests
+        await tr.TranslateAsync(["Dance all night"], "es", CancellationToken.None);
+        Assert.Equal(1, google.Asked.Count - google.MyMemoryAsked.Count); // Google was asked once only
+        Assert.Equal(2, google.MyMemoryAsked.Count);
+    }
+
+    [Fact]
+    public async Task MyMemoryRefusingTheSameLanguageMeansTheLinesStay()
+    {
+        var google = new Google((q, _) => (q, "es")) { GoogleCode = HttpStatusCode.TooManyRequests };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google);
+        Assert.Equal("same", (await tr.TranslateAsync(["Te quiero mucho", "Mi amor"], "es", CancellationToken.None)).Status);
+    }
+
+    [Fact]
     public async Task ASongInTheTargetLanguageIsSame()
     {
         var google = new Google((q, _) => (q, "es"));
@@ -90,14 +128,15 @@ public sealed class LyricsTranslatorTests : IDisposable
     public async Task AFailureWaitsBeforeAskingAgain()
     {
         long now = 0;
+        // Google and MyMemory both refuse
         var google = new Google(FakeEnglish, HttpStatusCode.TooManyRequests);
         using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google, () => now);
         Assert.Equal("error", (await tr.TranslateAsync(["I see the light"], "es", CancellationToken.None)).Status);
         Assert.Equal("error", (await tr.TranslateAsync(["Dance all night"], "es", CancellationToken.None)).Status);
-        Assert.Single(google.Asked);
+        Assert.Equal(2, google.Asked.Count); // Google, then MyMemory, once
         now += LyricsTranslator.FirstBackoffMs + 1;
         await tr.TranslateAsync(["Dance all night"], "es", CancellationToken.None);
-        Assert.Equal(2, google.Asked.Count);
+        Assert.Equal(3, google.Asked.Count); // MyMemory only: Google still rests
     }
 
     [Fact]
