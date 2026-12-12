@@ -1369,8 +1369,8 @@ app.MapGet("/api/lyrics", async (string? widget, HttpRequest req, MediaMonitor m
     return Results.Json(await lyrics.ForAsync(shown, req.Headers["X-PhoneBox-Device"].ToString(), widget, ct));
 });
 // Fork: the same song's lyrics translated, for a Synced lyrics widget whose "Translate the lyrics" is on (off by default).
-// The lines go to Google Translate's free endpoint (MyMemory when Google refuses) once per song and language (kept in
-// memory and on disk).
+// The lines go to Gemini when Settings › Lyrics translation has a key, else (or when it refuses) to Google Translate's free
+// endpoint, then MyMemory, once per song and language (kept in memory and on disk).
 app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, LyricsService lyrics,
     LyricsTranslator translator, ConfigStore store, CancellationToken ct) =>
 {
@@ -1382,7 +1382,9 @@ app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, Me
     var found = await lyrics.ForAsync(shown, device, widget, ct);
     if (found.Status != "ok" || found.Instrumental && found.Synced is null && found.Plain is null)
         return Results.Json(new LyricsTranslation(found.Status == "error" ? "error" : "none", Target: LyricsTranslator.TargetOf(w)));
-    return Results.Json(await translator.TranslateAsync(LyricsTranslator.LinesOf(found), LyricsTranslator.TargetOf(w), ct, w?.Str("translateEmail")?.Trim()));
+    var tc = store.Get().Translation;
+    var access = new TranslatorAccess(w?.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, w?.Str("translateStyle"));
+    return Results.Json(await translator.TranslateAsync(LyricsTranslator.LinesOf(found), LyricsTranslator.TargetOf(w), access, ct));
 });
 
 // Battery levels of wireless devices (headphones, mice, keyboards…), for the Device batteries widget.

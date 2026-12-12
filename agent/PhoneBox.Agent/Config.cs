@@ -149,6 +149,8 @@ public sealed class AgentConfig
     public SteamConfig Steam { get; set; } = new();
     /// <summary>Slack unread mentions and direct messages (the user token is write-only and stays on this computer).</summary>
     public SlackConfig Slack { get; set; } = new();
+    /// <summary>Fork patch: the Synced lyrics translation's Gemini key and model (the key stays on this computer and is never sent to the phone).</summary>
+    public TranslationConfig Translation { get; set; } = new();
     /// <summary>Ollama Cloud quotas: the API key is write-only and stays on this computer (OLLAMA_API_KEY is used without one).</summary>
     public OllamaConfig Ollama { get; set; } = new();
     /// <summary>Z.ai (GLM Coding Plan) quotas: the API key is write-only and stays on this computer (ZAI_API_KEY is used without one).</summary>
@@ -1367,6 +1369,15 @@ public sealed class DiscordConfig
     public bool Chat { get; set; }
 }
 
+/// <summary>Fork patch: Settings › Lyrics translation. With a key (Google AI Studio, free tier) Gemini translates the
+/// Synced lyrics widget's songs first; Google Translate and MyMemory are the backups.</summary>
+public sealed class TranslationConfig
+{
+    public string? GeminiKey { get; set; }
+    /// <summary>The Gemini model; empty: <see cref="LyricsTranslator.DefaultGeminiModel"/>.</summary>
+    public string? GeminiModel { get; set; }
+}
+
 public sealed class SteamConfig
 {
     public bool Enabled { get; set; }
@@ -2149,6 +2160,9 @@ public sealed partial class ConfigStore(string path)
         c.Steam ??= new();
         c.Steam.SteamId = string.IsNullOrWhiteSpace(c.Steam.SteamId) ? null : c.Steam.SteamId.Trim();
         c.Steam.ApiKey = string.IsNullOrWhiteSpace(c.Steam.ApiKey) ? null : c.Steam.ApiKey.Trim();
+        c.Translation ??= new();
+        c.Translation.GeminiKey = string.IsNullOrWhiteSpace(c.Translation.GeminiKey) ? null : c.Translation.GeminiKey.Trim();
+        c.Translation.GeminiModel = string.IsNullOrWhiteSpace(c.Translation.GeminiModel) ? null : c.Translation.GeminiModel.Trim();
         c.Slack ??= new();
         c.Slack.Token = string.IsNullOrWhiteSpace(c.Slack.Token) ? null : c.Slack.Token.Trim();
         c.Ollama ??= new();

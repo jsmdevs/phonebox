@@ -20,7 +20,31 @@ public sealed class LyricsTranslatorTests : IDisposable
         public List<string> MyMemoryAsked { get; } = [];
         public HttpStatusCode GoogleCode { get; set; } = HttpStatusCode.OK;
         public Func<string, string, (string Text, string Lang)>? MyMemory { get; set; }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        public List<(string Url, string? Key, string Body)> GeminiAsked { get; } = [];
+        public HttpStatusCode GeminiCode { get; set; } = HttpStatusCode.OK;
+        public string GeminiError { get; set; } = "RESOURCE_EXHAUSTED";
+        /// <summary>The lines in → the song's language and the lines out (null: Gemini's answer for <see cref="translate"/>).</summary>
+        public Func<List<string>, (string Lang, List<string> Lines)>? Gemini { get; set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.Host.Contains("generativelanguage"))
+            {
+                var body = await request.Content!.ReadAsStringAsync(ct);
+                GeminiAsked.Add((request.RequestUri.ToString(), request.Headers.TryGetValues("x-goog-api-key", out var k) ? k.Single() : null, body));
+                if (GeminiCode != HttpStatusCode.OK)
+                    return new HttpResponseMessage(GeminiCode) { Content = new StringContent(JsonSerializer.Serialize(new { error = new { code = (int)GeminiCode, status = GeminiError } })) };
+                using var doc = JsonDocument.Parse(body);
+                var asked = JsonSerializer.Deserialize<List<string>>(doc.RootElement.GetProperty("contents")[0].GetProperty("parts")[0].GetProperty("text").GetString()!)!;
+                var (lang, outLines) = Gemini is not null ? Gemini(asked)
+                    : ("en", asked.Select(l => translate(l, "es").Text).ToList());
+                var inner = JsonSerializer.Serialize(new { language = lang, lines = outLines });
+                var answer = JsonSerializer.Serialize(new { candidates = new[] { new { content = new { parts = new[] { new { text = inner } }, role = "model" }, finishReason = "STOP" } } });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
+            }
+            return await Other(request);
+        }
+
+        private Task<HttpResponseMessage> Other(HttpRequestMessage request)
         {
             var q = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
             lock (Asked) Asked.Add(q["q"]!);
@@ -137,6 +161,154 @@ public sealed class LyricsTranslatorTests : IDisposable
         now += LyricsTranslator.FirstBackoffMs + 1;
         await tr.TranslateAsync(["Dance all night"], "es", CancellationToken.None);
         Assert.Equal(3, google.Asked.Count); // MyMemory only: Google still rests
+    }
+
+    private static readonly TranslatorAccess WithGemini = new(GeminiKey: "test-key-123");
+
+    [Fact]
+    public async Task GeminiTranslatesFirstWithTheKeyInAHeader()
+    {
+        var google = new Google(FakeEnglish);
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google);
+        string[] lines = ["I see the light", "Oh oh oh", "Te quiero mucho", "Dance all night"];
+        var a = await tr.TranslateAsync(lines, "es", WithGemini, CancellationToken.None);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("gemini", a.Source);
+        Assert.Equal("en", a.Lang);
+        Assert.Equal(new Dictionary<string, string> { ["I see the light"] = "Veo la luz", ["Dance all night"] = "Baila toda la noche" }, a.Lines);
+        var (url, key, body) = Assert.Single(google.GeminiAsked);
+        Assert.Equal("test-key-123", key);
+        Assert.DoesNotContain("test-key", url);
+        Assert.DoesNotContain("test-key", body);
+        Assert.EndsWith("/v1beta/models/" + LyricsTranslator.DefaultGeminiModel + ":generateContent", url);
+        Assert.Contains("Spanish", body);
+        Assert.Empty(google.Asked); // neither Google nor MyMemory
+    }
+
+    [Fact]
+    public async Task WithoutAKeyGeminiIsNotAsked()
+    {
+        var google = new Google(FakeEnglish);
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google);
+        var a = await tr.TranslateAsync(["I see the light"], "es", new TranslatorAccess(GeminiKey: "  "), CancellationToken.None);
+        Assert.Equal("google", a.Source);
+        Assert.Empty(google.GeminiAsked);
+    }
+
+    [Fact]
+    public async Task WhenGeminiRefusesGoogleTranslatesAndGeminiRests()
+    {
+        long now = 0;
+        var google = new Google(FakeEnglish) { GeminiCode = HttpStatusCode.TooManyRequests };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google, () => now);
+        var a = await tr.TranslateAsync(["I see the light"], "es", WithGemini, CancellationToken.None);
+        Assert.Equal("google", a.Source);
+        Assert.Equal("Veo la luz", a.Lines!["I see the light"]);
+        await tr.TranslateAsync(["Dance all night"], "es", WithGemini, CancellationToken.None);
+        Assert.Single(google.GeminiAsked); // resting
+        now += LyricsTranslator.GeminiRestMs + 1;
+        google.GeminiCode = HttpStatusCode.OK;
+        var c = await tr.TranslateAsync(["Oh oh oh", "I see the light", "Dance all night"], "es", WithGemini, CancellationToken.None);
+        Assert.Equal("gemini", c.Source);
+        Assert.Equal(2, google.GeminiAsked.Count);
+    }
+
+    [Fact]
+    public async Task ARejectedKeyRestsLonger()
+    {
+        long now = 0;
+        var google = new Google(FakeEnglish) { GeminiCode = HttpStatusCode.BadRequest, GeminiError = "INVALID_ARGUMENT" };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google, () => now);
+        await tr.TranslateAsync(["I see the light"], "es", WithGemini, CancellationToken.None);
+        now += LyricsTranslator.GeminiRestMs + 1;
+        await tr.TranslateAsync(["Dance all night"], "es", WithGemini, CancellationToken.None);
+        Assert.Single(google.GeminiAsked);
+        now += LyricsTranslator.GeminiBadKeyRestMs;
+        await tr.TranslateAsync(["Oh oh oh", "Dance all night"], "es", WithGemini, CancellationToken.None);
+        Assert.Equal(2, google.GeminiAsked.Count);
+    }
+
+    [Fact]
+    public async Task GeminiGivingAnotherNumberOfLinesFallsBackToGoogle()
+    {
+        var google = new Google(FakeEnglish) { Gemini = _ => ("en", ["Veo la luz y bailo toda la noche"]) };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google);
+        var a = await tr.TranslateAsync(["I see the light", "Dance all night"], "es", WithGemini, CancellationToken.None);
+        Assert.Equal("google", a.Source);
+        Assert.Equal("Baila toda la noche", a.Lines!["Dance all night"]);
+    }
+
+    [Fact]
+    public async Task ASongGeminiSaysIsInTheTargetLanguageIsSame()
+    {
+        var google = new Google(FakeEnglish) { Gemini = l => ("es", l) };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google);
+        var a = await tr.TranslateAsync(["Te quiero mucho", "Mi amor"], "es", WithGemini, CancellationToken.None);
+        Assert.Equal("same", a.Status);
+        Assert.Equal("gemini", a.Source);
+    }
+
+    [Fact]
+    public async Task ASongKeptFromGoogleIsTranslatedAgainByGeminiOnce()
+    {
+        string[] lines = ["I see the light", "Dance all night"];
+        var first = new Google(FakeEnglish);
+        using (var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, first, cacheDir: _dir))
+            Assert.Equal("google", (await tr.TranslateAsync(lines, "es", CancellationToken.None)).Source);
+        var second = new Google(FakeEnglish);
+        using (var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, second, cacheDir: _dir))
+            Assert.Equal("gemini", (await tr.TranslateAsync(lines, "es", WithGemini, CancellationToken.None)).Source);
+        var third = new Google(FakeEnglish);
+        using (var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, third, cacheDir: _dir))
+            Assert.Equal("gemini", (await tr.TranslateAsync(lines, "es", WithGemini, CancellationToken.None)).Source);
+        Assert.Single(second.GeminiAsked);
+        Assert.Empty(third.GeminiAsked);
+    }
+
+    [Fact]
+    public async Task TheWidgetsInstructionsGoToGeminiAndMakeAnotherTranslation()
+    {
+        var google = new Google(FakeEnglish);
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, google);
+        string[] lines = ["I see the light"];
+        await tr.TranslateAsync(lines, "es", WithGemini, CancellationToken.None);
+        await tr.TranslateAsync(lines, "es", WithGemini with { Instructions = "Usá voseo" }, CancellationToken.None);
+        Assert.Equal(2, google.GeminiAsked.Count);
+        Assert.DoesNotContain("Usá voseo", google.GeminiAsked[0].Body);
+        Assert.Contains("Usá voseo", JsonDocument.Parse(google.GeminiAsked[1].Body).RootElement.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString());
+        await tr.TranslateAsync(lines, "es", WithGemini with { Instructions = "Usá voseo" }, CancellationToken.None);
+        Assert.Equal(2, google.GeminiAsked.Count);
+    }
+
+    [Fact]
+    public void ParseGeminiReadsTheJsonText()
+    {
+        var answer = """{"candidates":[{"content":{"parts":[{"text":"{\"language\":\"en\",\"lines\":[\"Veo la luz\",\"Oh oh\"]}"}]},"finishReason":"STOP"}]}""";
+        var (lang, lines) = LyricsTranslator.ParseGemini(answer);
+        Assert.Equal("en", lang);
+        Assert.Equal(["Veo la luz", "Oh oh"], lines);
+        Assert.Throws<LyricsTranslator.GeminiException>(() => LyricsTranslator.ParseGemini("""{"promptFeedback":{"blockReason":"OTHER"}}"""));
+    }
+
+    [Theory]
+    [InlineData(null, LyricsTranslator.DefaultGeminiModel)]
+    [InlineData("models/gemini-2.5-flash-lite", "gemini-2.5-flash-lite")]
+    [InlineData("gemini/../x?key=1", LyricsTranslator.DefaultGeminiModel)]
+    public void Model(string? given, string expected) => Assert.Equal(expected, LyricsTranslator.NormalizeModel(given));
+
+    [Fact]
+    public void TheGeminiKeyIsNotInPlainSettingsReadsNorSentToThePhone()
+    {
+        var cfg = new AgentConfig { Translation = new TranslationConfig { GeminiKey = "secret-gemini-key" } };
+        var json = JsonSerializer.SerializeToNode(cfg, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
+        Assert.Contains("secret-gemini-key", json.ToJsonString());
+        SettingsSecrets.Redact(json);
+        Assert.DoesNotContain("secret-gemini-key", json.ToJsonString());
+        Assert.DoesNotContain("secret-gemini-key", JsonSerializer.Serialize(cfg.ToPublic()));
+        // a save without the key keeps the stored one
+        var proposed = new AgentConfig { Translation = new TranslationConfig() };
+        SettingsSecrets.Keep(proposed, cfg, "{}");
+        Assert.Equal("secret-gemini-key", proposed.Translation.GeminiKey);
     }
 
     [Fact]
