@@ -119,7 +119,8 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.press": "Press the round button on the Hue bridge now…",
       "s.hue.timeout": "The bridge's button was not pressed. Try again.",
       "s.hue.live": "Change the brightness while sliding (sends a few commands a second to the bridge; off: one when you let go)",
-      "w.lyrics.trError": "The translation is unavailable right now"
+      "w.lyrics.trError": "The translation is unavailable right now",
+      "w.lyrics.translating": "Translating…"
     }
   },
   "es": {
@@ -238,7 +239,8 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "s.hue.press": "Apretá ahora el botón redondo del hub de Hue…",
       "s.hue.timeout": "No se apretó el botón del hub. Probá de nuevo.",
       "s.hue.live": "Cambiar el brillo mientras deslizo (manda unos pocos comandos por segundo al hub; apagado: uno solo al soltar)",
-      "w.lyrics.trError": "La traducción no está disponible ahora"
+      "w.lyrics.trError": "La traducción no está disponible ahora",
+      "w.lyrics.translating": "Traduciendo…"
     },
     "catalog": {
       "Air conditioner": "Aire acondicionado",

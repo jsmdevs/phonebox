@@ -65,7 +65,7 @@ W.lyrics = {
     const plainToo = o.plain !== false;
     let track = '', result = null, lines = [], rows = [], shown = -2, loading = false, retryAt = 0, timedShown = null, requestGen = 0;
     // fork: the translations by original line (only lines whose translation says something new), and the answer's status
-    let tr = null, trStatus = '', trRetryAt = 0, trGen = 0;
+    let tr = null, trStatus = '', trRetryAt = 0, trGen = 0, trFails = 0;
     const trOf = (text) => (trMode && tr && text ? tr[text.trim()] || null : null);
     // one lyric line: as it is, its translation in its place, or the original with the translation below
     const lineEl = (cls, text, empty) => {
@@ -102,7 +102,8 @@ W.lyrics = {
         timedShown = true;
         rows = lines.map((l) => lineEl('ly-line' + (l.text ? '' : ' gap'), l.text, icon('music')));
         list.replaceChildren(...rows);
-        say(trMode && trStatus === 'error' ? t('w.lyrics.trError') : '');
+        // a first failure is retried in a few seconds without a word (the backup translator can take a moment the first time)
+        say(trMode && trStatus === 'loading' && !tr ? t('w.lyrics.translating') : trMode && trStatus === 'error' && trFails > 1 ? t('w.lyrics.trError') : '');
         follow(true);
         return;
       }
@@ -173,7 +174,7 @@ W.lyrics = {
       result = answer && typeof answer === 'object' ? answer : { status: 'error' };
       if (result.status === 'error') retryAt = Date.now() + 30_000;
       lines = result.synced ? parseLrc(result.synced) : [];
-      tr = null; trStatus = '';
+      tr = null; trStatus = ''; trFails = 0;
       paint();
       if (trMode && result.status === 'ok' && (lines.length || result.plain)) fetchTranslation(key);
     };
@@ -181,13 +182,15 @@ W.lyrics = {
     const fetchTranslation = async (key) => {
       const gen = ++trGen;
       trStatus = 'loading';
+      if (timedShown) say(t('w.lyrics.translating'));
       let answer;
       try { answer = await api(`/lyrics/translation?${wq}`, 'GET', 30_000); }
       catch (_) { answer = { status: 'error' }; }
       if (gen !== trGen || key !== track) return;
       trStatus = answer && typeof answer === 'object' ? String(answer.status || 'error') : 'error';
       tr = trStatus === 'ok' && answer.lines && typeof answer.lines === 'object' ? answer.lines : null;
-      if (trStatus === 'error') trRetryAt = Date.now() + 60_000;
+      // retried after 10 s, then 30 s, then every minute
+      if (trStatus === 'error') { trFails++; trRetryAt = Date.now() + ([10_000, 30_000][trFails - 1] || 60_000); } else trFails = 0;
       paint();
     };
     paint(); // nothing playing yet: the idle note until the first update brings a track
