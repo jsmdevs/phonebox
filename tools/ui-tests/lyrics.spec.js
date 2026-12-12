@@ -348,7 +348,7 @@ test('the lyrics can be shown translated, or with the translation below each lin
   await expect(first.locator('.ly-orig')).toHaveText('Wires hum beneath the city glow');
   const ooh = lyrics.locator('.ly-line', { hasText: 'Ooh, the line is open' });
   await expect(ooh.locator('.ly-tr')).toHaveCount(0);
-  await expect(lyrics.locator('.ly-credit')).toHaveText('LRCLIB · Google');
+  await expect(lyrics.locator('.ly-credit')).toHaveText('LRCLIB · Gemini');
 
   await showPage(page, [{ id: 'l', type: 'lyrics', x: 0, y: 0, w: 12, h: 6, options: { lookup: true, translate: 'only' } }]);
   await expect(lyrics.locator('.ly-line', { hasText: 'ES: Wires hum beneath the city glow' })).toHaveCount(1);

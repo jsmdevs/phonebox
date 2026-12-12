@@ -276,7 +276,11 @@ W.lyrics = {
     const note = h('div', 'ly-note');
     // fork: "Translate the lyrics" (off by default): only the translation, or the original with the translation below it
     const trMode = o.translate === 'only' || o.translate === 'both' ? o.translate : null;
-    box.append(h('div', 'w-title', o.title || t('w.lyrics.title')), list, note, h('div', 'ly-credit', trMode ? 'LRCLIB · Google' : 'LRCLIB'));
+    // fork: the credit names who translated the song (Gemini, Google or MyMemory) once the agent says so
+    const credit = h('div', 'ly-credit', 'LRCLIB');
+    const TR_SOURCES = { gemini: 'Gemini', google: 'Google', mymemory: 'MyMemory' };
+    const showCredit = (source) => { credit.textContent = trMode && TR_SOURCES[source] ? `LRCLIB · ${TR_SOURCES[source]}` : 'LRCLIB'; };
+    box.append(h('div', 'w-title', o.title || t('w.lyrics.title')), list, note, credit);
     const offset = Math.max(-5000, Math.min(5000, Number(o.offset) || 0)); // ms: a positive value shows the lines earlier
     const perPlayer = parsePlayerOffsets(o.playerOffsets); // a lead that depends on the player (Apple Music needs one, others don't)
     const plainToo = o.plain !== false;
@@ -562,7 +566,7 @@ W.lyrics = {
       result = { status: snap.status, plain: snap.plain, instrumental: snap.instrumental };
       if (snap.status === 'error' && snap.attempted) retryAt = Date.now() + 30_000;
       lines = snap.lines;
-      tr = null; trStatus = ''; trFails = 0;
+      tr = null; trStatus = ''; showCredit(null); trFails = 0;
       paint();
       if (trMode && result.status === 'ok' && (lines.length || result.plain)) fetchTranslation(key);
     };
@@ -577,6 +581,7 @@ W.lyrics = {
       if (gen !== trGen || key !== track) return;
       trStatus = answer && typeof answer === 'object' ? String(answer.status || 'error') : 'error';
       tr = trStatus === 'ok' && answer.lines && typeof answer.lines === 'object' ? answer.lines : null;
+      showCredit(trStatus === 'ok' || trStatus === 'same' ? answer.source : null);
       // retried after 10 s, then 30 s, then every minute
       if (trStatus === 'error') { trFails++; trRetryAt = Date.now() + ([10_000, 30_000][trFails - 1] || 60_000); } else trFails = 0;
       paint();
