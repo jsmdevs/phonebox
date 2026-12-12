@@ -30,7 +30,9 @@ public sealed partial class LyricsTranslator : IDisposable
     public const string Host = "https://translate.googleapis.com";
     public const string DefaultTarget = "es";
     internal const int MemorySongs = 100, DiskFiles = 500, BatchChars = 1500;
-    internal const long FirstBackoffMs = 60_000, MaxBackoffMs = 30 * 60_000;
+    internal const long FirstBackoffMs = 60_000, MaxBackoffMs = 30 * 60_000, GoogleRestMs = 30 * 60_000;
+    public const string MyMemoryHost = "https://api.mymemory.translated.net";
+    internal const int MyMemoryBytes = 450;
 
     private readonly ILogger<LyricsTranslator> _log;
     private readonly HttpClient _http;
@@ -41,6 +43,8 @@ public sealed partial class LyricsTranslator : IDisposable
     private readonly Dictionary<string, Task<LyricsTranslation>> _pending = [];
     private int _failures;
     private long _quietUntil;
+    private int _googleRefusals;
+    private long _googleQuietUntil; // Google refused a moment ago: MyMemory only until then
 
     /// <summary>Where translated songs are kept between runs.</summary>
     public static string CacheDir => Path.Combine(AppPaths.LocalDir, "lyrics-translations");
@@ -56,7 +60,6 @@ public sealed partial class LyricsTranslator : IDisposable
             AutomaticDecompression = DecompressionMethods.All,
         })
         {
-            BaseAddress = new Uri(Host),
             Timeout = TimeSpan.FromSeconds(15),
             MaxResponseContentBufferSize = 2 * 1024 * 1024,
         };
@@ -96,7 +99,7 @@ public sealed partial class LyricsTranslator : IDisposable
     }
 
     /// <summary>The translation of these lines into <paramref name="target"/>, from the cache when the song was translated before.</summary>
-    public async Task<LyricsTranslation> TranslateAsync(IReadOnlyList<string> lines, string target, CancellationToken ct)
+    public async Task<LyricsTranslation> TranslateAsync(IReadOnlyList<string> lines, string target, CancellationToken ct, string? email = null)
     {
         target = NormalizeTarget(target);
         if (lines.Count == 0) return new LyricsTranslation("none", Target: target);
@@ -108,7 +111,7 @@ public sealed partial class LyricsTranslator : IDisposable
             if (_memory.TryGetValue(key, out var hit) && hit.Until > now) return hit.Result;
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => Load(key, lines, target));
+                running = Task.Run(() => Load(key, lines, target, email));
                 _pending[key] = running;
                 _ = running.ContinueWith(done =>
                 {
@@ -121,7 +124,7 @@ public sealed partial class LyricsTranslator : IDisposable
         return await task.WaitAsync(ct);
     }
 
-    private async Task<LyricsTranslation> Load(string key, IReadOnlyList<string> lines, string target)
+    private async Task<LyricsTranslation> Load(string key, IReadOnlyList<string> lines, string target, string? email)
     {
         if (ReadDisk(key) is { } saved) return Remember(key, saved, 24 * 3600_000L);
         long quiet;
@@ -129,7 +132,7 @@ public sealed partial class LyricsTranslator : IDisposable
         if (quiet > 0) return Remember(key, new LyricsTranslation("error", Target: target), quiet);
         try
         {
-            var result = await Translate(lines, target);
+            var result = await Translate(lines, target, email);
             lock (_gate) _failures = 0;
             WriteDisk(key, result);
             return Remember(key, result, 24 * 3600_000L);
@@ -163,8 +166,38 @@ public sealed partial class LyricsTranslator : IDisposable
         return result;
     }
 
-    /// <summary>Asks the translator in a few requests (lines grouped up to <see cref="BatchChars"/> characters).</summary>
-    private async Task<LyricsTranslation> Translate(IReadOnlyList<string> lines, string target)
+    /// <summary>
+    /// Google first; when it refuses (it answers 429 to some networks) or fails, MyMemory (api.mymemory.translated.net,
+    /// free and keyless: about 5,000 characters a day, 50,000 with an email address). Google is then left alone for a
+    /// while (<see cref="GoogleRestMs"/>, longer after each refusal in a row) and songs go straight to MyMemory.
+    /// </summary>
+    private async Task<LyricsTranslation> Translate(IReadOnlyList<string> lines, string target, string? email)
+    {
+        bool tryGoogle;
+        lock (_gate) tryGoogle = _clock() >= _googleQuietUntil;
+        if (tryGoogle)
+        {
+            try
+            {
+                var viaGoogle = await TranslateGoogle(lines, target);
+                lock (_gate) _googleRefusals = 0;
+                return viaGoogle;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException)
+            {
+                _log.LogInformation("lyrics translation: Google failed ({Msg}), using MyMemory", ex.Message);
+                lock (_gate)
+                {
+                    _googleRefusals = Math.Min(_googleRefusals + 1, 4);
+                    _googleQuietUntil = _clock() + (GoogleRestMs << (_googleRefusals - 1));
+                }
+            }
+        }
+        return await TranslateMyMemory(lines, target, email);
+    }
+
+    /// <summary>Asks Google in a few requests (lines grouped up to <see cref="BatchChars"/> characters).</summary>
+    private async Task<LyricsTranslation> TranslateGoogle(IReadOnlyList<string> lines, string target)
     {
         var translated = new string?[lines.Count];
         var langWeight = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -185,6 +218,65 @@ public sealed partial class LyricsTranslator : IDisposable
                 for (var i = 0; i < batch.Count; i++) translated[start + i] = (await Request(batch[i], target)).Text.Replace('\n', ' ').Trim();
             start = end;
         }
+        return Finish(lines, translated, langWeight, target);
+    }
+
+    /// <summary>
+    /// MyMemory takes at most 500 bytes a request, so lines go in groups under that. It names the language it detected; a
+    /// group already in the target language is refused ("PLEASE SELECT TWO DISTINCT LANGUAGES"): those lines stay as they are.
+    /// </summary>
+    private async Task<LyricsTranslation> TranslateMyMemory(IReadOnlyList<string> lines, string target, string? email)
+    {
+        var translated = new string?[lines.Count];
+        var langWeight = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var start = 0;
+        while (start < lines.Count)
+        {
+            var end = start;
+            var bytes = 0;
+            while (end < lines.Count && (end == start || bytes + Encoding.UTF8.GetByteCount(lines[end]) + 1 <= MyMemoryBytes))
+                bytes += Encoding.UTF8.GetByteCount(lines[end++]) + 1;
+            var batch = lines.Skip(start).Take(end - start).ToList();
+            var (text, lang) = await AskMyMemory(string.Join('\n', batch), target, email);
+            if (lang is not null) langWeight[lang] = langWeight.GetValueOrDefault(lang) + bytes;
+            if (text is null)
+                for (var i = 0; i < batch.Count; i++) translated[start + i] = batch[i]; // already in the target language
+            else if (text.Split('\n') is var parts && parts.Length == batch.Count)
+                for (var i = 0; i < batch.Count; i++) translated[start + i] = parts[i].Trim();
+            else
+                for (var i = 0; i < batch.Count; i++) translated[start + i] = ((await AskMyMemory(batch[i], target, email)).Text ?? batch[i]).Replace('\n', ' ').Trim();
+            start = end;
+        }
+        return Finish(lines, translated, langWeight, target);
+    }
+
+    /// <summary>MyMemory's translation and detected language; a null text when the text is already in the target language.</summary>
+    private async Task<(string? Text, string? Lang)> AskMyMemory(string text, string target, string? email)
+    {
+        var url = $"{MyMemoryHost}/get?q={Uri.EscapeDataString(text)}&langpair=autodetect%7C{Uri.EscapeDataString(target)}"
+            + (email is { Length: > 0 } ? $"&de={Uri.EscapeDataString(email)}" : "");
+        using var res = await _http.GetAsync(url);
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"MyMemory answered {(int)res.StatusCode}");
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        return ParseMyMemory(doc.RootElement);
+    }
+
+    internal static (string? Text, string? Lang) ParseMyMemory(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("responseData", out var data) || data.ValueKind != JsonValueKind.Object)
+            throw new JsonException("not a MyMemory answer");
+        var status = root.TryGetProperty("responseStatus", out var st) ? st.ToString() : "";
+        var text = data.TryGetProperty("translatedText", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+        var lang = data.TryGetProperty("detectedLanguage", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null;
+        if (status != "200" && text.Contains("DISTINCT LANGUAGES", StringComparison.OrdinalIgnoreCase)) return (null, null);
+        if (root.TryGetProperty("quotaFinished", out var q) && q.ValueKind == JsonValueKind.True)
+            throw new HttpRequestException("MyMemory's daily quota is used up");
+        if (status != "200") throw new HttpRequestException($"MyMemory refused ({status}: {text[..Math.Min(text.Length, 80)]})");
+        return (WebUtility.HtmlDecode(text), lang);
+    }
+
+    private static LyricsTranslation Finish(IReadOnlyList<string> lines, string?[] translated, Dictionary<string, int> langWeight, string target)
+    {
         var songLang = langWeight.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
         if (songLang is not null && SameLanguage(songLang, target)) return new LyricsTranslation("same", songLang, target);
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -196,7 +288,7 @@ public sealed partial class LyricsTranslator : IDisposable
 
     private async Task<(string Text, string? Lang)> Request(string text, string target)
     {
-        var url = $"/translate_a/single?client=gtx&sl=auto&tl={Uri.EscapeDataString(target)}&dt=t&q={Uri.EscapeDataString(text)}";
+        var url = $"{Host}/translate_a/single?client=gtx&sl=auto&tl={Uri.EscapeDataString(target)}&dt=t&q={Uri.EscapeDataString(text)}";
         using var res = await _http.GetAsync(url);
         if (!res.IsSuccessStatusCode) throw new HttpRequestException($"translator answered {(int)res.StatusCode}");
         using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
