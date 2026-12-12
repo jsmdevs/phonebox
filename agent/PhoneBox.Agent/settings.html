@@ -1584,14 +1584,6 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <p class="hint" style="margin:0 0 8px" data-i18n="s.conn.wifiAutoHint">A phone connected with “Remember this phone” ticked is remembered. When it drops off, or Wireless debugging picks a new port, the agent connects it again by itself, after checking its serial number.</p>
         <div class="field"><label data-i18n="s.conn.wifiPhones">Remembered phones</label><div id="wifiAdbPhones"><p class="hint" data-i18n="s.conn.wifiNone">No phone is remembered yet. Connect one above.</p></div></div>
         <p id="adbUnauthorized" hidden style="margin:10px 0 0;font-size:13px;color:var(--warn)"></p>
-        <!-- fork patch: reconnect Wi-Fi ADB phones by themselves (WirelessAdbKeeper.cs) -->
-        <label class="check" style="margin:6px 0 8px"><input type="checkbox" data-bind="wirelessAdb.autoReconnect"> <span data-i18n="s.conn.forkWifiAuto">Reconnect by itself (when this computer starts, or the connection drops, the phones below are looked for on the network and connected again; the phone must keep Wireless debugging on)</span></label>
-        <div class="field">
-          <label for="wirelessAdbPhones" data-i18n="s.conn.forkWifiPhones">Phones it reconnects (serial numbers)</label>
-          <textarea id="wirelessAdbPhones" rows="2" data-type="device-serials" data-bind="wirelessAdb.phones"></textarea>
-          <span class="hint" data-i18n="s.conn.forkWifiPhonesHint">Filled in by itself: a phone connected over Wi-Fi once is added. Delete a line and save to stop reconnecting that phone.</span>
-          <span class="hint" id="wifiAutoStatus" role="status" aria-live="polite"></span>
-        </div>
         <div class="field">
           <label for="ignoredDeviceSerials" data-i18n="s.conn.ignoredDevices">Ignored USB devices</label>
           <div class="row" style="gap:8px">
@@ -4114,19 +4106,6 @@ function renderWifiAdbPhones(info) {
     const again = [...box.querySelectorAll('[data-hw]')].find((el) => el.dataset.hw === keep.hw && el.dataset.role === keep.role);
     if (again && !again.disabled) again.focus();
   }
-}
-// fork patch: which remembered phones are connected now, from the agent's reconnect loop
-async function wifiAutoStatus() {
-  const el = $('wifiAutoStatus');
-  if (!el) return;
-  try {
-    const s = await (await fetch('/api/adb/wifi/reconnect')).json();
-    const parts = [];
-    if (s.connected?.length) parts.push(t('s.conn.forkWifiAutoOn', { phones: s.connected.join(', ') }));
-    if (s.waiting?.length) parts.push(t('s.conn.forkWifiAutoWaiting', { phones: s.waiting.join(', ') }));
-    if (s.last && s.lastAt) parts.push(t('s.conn.forkWifiAutoLast', { phone: s.last, time: new Date(s.lastAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }));
-    el.textContent = parts.join(' · ');
-  } catch { el.textContent = ''; }
 }
 $('wifiAdbPair').onclick = () => wifiAdb(true);
 $('wifiAdbConnect').onclick = () => wifiAdb(false);
@@ -6962,7 +6941,6 @@ async function loadInfo() {
     $('bridgeRefused').hidden = !(osName === 'macos' && i.bridgeRefused);
     $('adbFound').textContent = i.adb ? t('s.conn.adbFound', { path: i.adb }) : t('s.conn.adbNotFound') + ' — ' + ({ linux: 'sudo apt install adb', macos: 'brew install android-platform-tools' }[osName] || 'winget install Google.PlatformTools');
     $('appMissing').hidden = !(i.appMissing && i.appMissing.length);
-    wifiAutoStatus(); // fork patch
     $('usbProblem').hidden = !i.usbProblem;
     $('usbProblem').replaceChildren(...(i.usbProblem ? [icon('warn', 'm'), i.usbProblem] : []));
     renderWifiAdbPhones(i.wifiAdb);
@@ -8243,7 +8221,7 @@ function bindIndex() {
 // own features say so (FORK_FEATURES, kept by hand with each patch); anything else is new because this browser has
 // not seen it before, so a merge of a newer PhoneBox marks its new settings and cards by itself. A card's pills go
 // once you have opened it and moved on. UPSTREAM_SEED: what the v0.10.14 merge brought, before these pills existed, then v0.11.0 and v0.11.1.
-const FORK_FEATURES = new Set(["wirelessAdb.autoReconnect", "wirelessAdb.phones", "display.liveVolume", "hue.liveBrightness", "display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region", "pcPower.overlay", "pcPower.watch", "fork:aircon", "fork:acfull", "fork:room", "fork:hue"]);
+const FORK_FEATURES = new Set(["display.liveVolume", "hue.liveBrightness", "display.touchVibration", "display.idleClockMin", "display.blackoutMin", "display.restEnabled", "display.restEveryMin", "display.restMin", "display.restWarnSec", "display.restMode", "display.moveEnabled", "display.moveEveryMin", "display.fadeEnabled", "display.fadeAfterH", "display.fadeLevel", "display.usageEnabled", "display.usageLimitH", "tuya.accessId", "tuya.accessSecret", "tuya.region", "pcPower.overlay", "pcPower.watch", "fork:aircon", "fork:acfull", "fork:room", "fork:hue"]);
 const UPSTREAM_SEED = new Set(["bambu.enabled", "batteries.corsair", "bridge.clipboard", "bridge.copyCodes", "bridge.notifications", "charge.reminderAutoDismiss", "charge.reminders", "claude.answerQuestions", "claude.replyOnStop", "claude.typedAnswers", "display.approvalSound", "display.approvalTone", "display.controlsSide", "display.eInk", "display.finishToastSec", "display.finishTone", "display.noShadows", "display.notifySound", "display.notifyTone", "display.rotationSec", "display.standby", "display.standbyGraceSec", "display.weekStart", "display.widgetFill", "gentleShell.phoneApprovals", "gentleShell.sessions", "gentleShell.shareSessionTitles", "ignoredDeviceSerials", "klipper.enabled", "libreHardwareMonitorPort", "llamaSwap.refreshSeconds", "llamaSwap.url", "mqtt.caFile", "mqtt.cleanSession", "mqtt.clientId", "mqtt.enabled", "mqtt.host", "mqtt.keepAliveSec", "mqtt.pinnedFingerprint", "mqtt.port", "mqtt.tls", "mqtt.transport", "mqtt.username", "mqtt.webSocketPath", "mqtt.willPayload", "mqtt.willRetain", "mqtt.willTopic", "night.torch", "night.torchMin", "nvidiaSmi", "octoPrint.enabled", "pi.phoneApprovals", "pi.sessions", "pi.shareSessionTitles", "slack.enabled", "stocks", "vibe.phoneApprovals", "vibe.sessions", "vibe.shareSessionTitles", "vibe.timeoutSec", "websites.enabled", "websites.everySec", "workBuddy.alwaysAllow", "workBuddy.alwaysCountdownSec", "workBuddy.onlyWhenAway", "workBuddy.phoneApprovals", "workBuddy.progressDetail", "workBuddy.sessions", "workBuddy.shareSessionTitles", "workBuddy.showProgress", "workBuddy.showUsage", "workBuddy.timeoutSec", "computerTime.enabled", "computerTime.idleMin", "computerTime.ignore", "display.finishVibrationPattern", "display.finishVibrationStrength", "display.pixelShiftDistance", "trello.enabled", "up:themeDepth", "up:wallpaperCrop", "up:customFont", "cameras.extensions", "cline.sessions", "cline.shareSessionTitles", "commandCode.sessions", "commandCode.shareSessionTitles", "computerNotifications.apps", "computerNotifications.enabled", "computerNotifications.titleOnly", "display.confirmHighRiskSecondTap", "display.networkSpeedUnit", "gitea.enabled", "hermes.office", "hermes.sessions", "hermes.shareSessionTitles", "hermes.shareTaskTitles", "hermes.taskLimit", "jellyfin.enabled", "lan.extraHosts", "mail.enabled", "mail.everySec", "mediaArtworkOrigin", "minimaxCode.sessions", "minimaxCode.shareSessionTitles", "port", "wifiAdb.autoConnect", "zcode.sessions", "zcode.shareSessionTitles", "up:themeSystem"]);
 const NEW_KEY = 'pb-new-seen';
 const FORK_CPU_SENSORS = 'fork:cpuSensors'; // fork: the CPU sensors line under LibreHardwareMonitor (layout page)
