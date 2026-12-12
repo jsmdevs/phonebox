@@ -7,7 +7,8 @@
 
   1. git fetch de upstream (con tags). Si la ultima version vX.Y.Z de upstream ya esta debajo de la rama de
      parches ($StackBranch), termina sin tocar nada.
-  2. Si hay version nueva: comprueba que el telefono este conectado por ADB, hace backup (ramas backup/<fecha>-*
+  2. Si hay version nueva: busca el telefono por ADB (USB o Wi-Fi; si esta por Wi-Fi y no conectado, lo reconecta
+     por mDNS como el agente), hace backup (ramas backup/<fecha>-*
      y carpeta %USERPROFILE%\phonebox-backups\<fecha>-autoupdate-<version> con config, agente instalado, APK
      del telefono y debug.keystore).
   3. En una copia aparte (git worktree, el checkout normal no se toca) rebasea los parches sobre la version
@@ -32,7 +33,7 @@ param(
     [string]$At = '14:00',
     [string]$RepoDir = 'C:\Users\joaqu\phonebox',
     [string]$StackBranch = 'blackout',
-    [string]$Serial = 'RF8RA13WFBD',
+    [string]$Serial = '',   # vacio = el "Telefono a usar" del agente, o el telefono conectado (USB o Wi-Fi) que tenga PhoneBox
     [string]$BackupRoot = (Join-Path $env:USERPROFILE 'phonebox-backups'),
     [switch]$Quiet      # sin notificacion de Windows (para pruebas a mano)
 )
@@ -115,6 +116,48 @@ function Adb {
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $o = & $script:adb -s $Serial @args 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $old }
     $script:rc = $LASTEXITCODE; $o }
+
+function AdbAll {   # adb sin -s
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $o = & $script:adb @args 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $old }
+    $script:rc = $LASTEXITCODE; $o }
+
+# Los telefonos que el agente reconecta por Wi-Fi (Configuracion > Conexion del telefono > Wi-Fi ADB): si mDNS los ve
+# y adb no los tiene, adb connect a la direccion y puerto que anuncian ahora. Nada fijo: salen de la config.
+function Connect-RememberedPhones([string[]]$phones) {
+    if (-not $phones) { return }
+    $online = @(AdbAll devices | ForEach-Object { if ($_ -match '^(\S+)\s+device$') { $Matches[1] } })
+    foreach ($line in (AdbAll mdns services)) {
+        if ($line -notmatch '^adb-(?<serial>[A-Za-z0-9._-]+)-[A-Za-z0-9]{6}\s+_adb-tls-connect\._tcp\.?\s+(?<ep>\S+)$') { continue }
+        $ser = $Matches.serial; $ep = $Matches.ep
+        if ($phones -notcontains $ser -or $online -contains $ep -or ($online | Where-Object { $_ -like "adb-$ser-*" })) { continue }
+        Log "Reconectando $ser por Wi-Fi en $ep"
+        AdbAll connect $ep | ForEach-Object { Write-Host "    $_" }
+    }
+}
+
+# El telefono a actualizar: -Serial; si no, el "Telefono a usar" del agente; si no hay, el conectado que tenga PhoneBox.
+# Espera hasta ~90 s (al iniciar sesion el agente puede estar reconectando el Wi-Fi).
+function Find-Phone {
+    if ($Serial) { return $Serial }
+    $cfg = $null
+    try { $cfg = Get-Content (Join-Path $env:APPDATA 'PhoneBox\config.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+    $want = if ($cfg -and $cfg.deviceSerial) { "$($cfg.deviceSerial)".Trim() } else { '' }
+    $phones = @(if ($cfg -and $cfg.wirelessAdb -and $cfg.wirelessAdb.phones) { $cfg.wirelessAdb.phones })
+    for ($i = 0; $i -lt 9; $i++) {
+        $online = @(AdbAll devices | ForEach-Object { if ($_ -match '^(\S+)\s+device$') { $Matches[1] } })
+        if ($want -and $online -contains $want) { return $want }
+        # un "Telefono a usar" por Wi-Fi con el puerto viejo (ip:puerto) no vuelve: despues de 30 s vale el que tenga PhoneBox
+        if (-not $want -or $i -ge 3) {
+            $withApp = @($online | Where-Object { (AdbAll -s $_ shell pm path $Package) -match '^package:' })
+            if ($withApp.Count -gt 1) { Log "Hay varios telefonos con PhoneBox ($($withApp -join ', ')): uso $($withApp[0]). Elegi uno en Configuracion > Telefono a usar." }
+            if ($withApp) { return $withApp[0] }
+        }
+        Connect-RememberedPhones $phones
+        Start-Sleep 10
+    }
+    return $null
+}
 
 function PhoneApp {
     $d = Adb shell dumpsys package $Package
@@ -207,12 +250,14 @@ try {
     $localProps = Join-Path $RepoDir 'android\local.properties'
     if (-not (Test-Path $localProps)) { throw "Falta $localProps (ruta del Android SDK)" }
     if (-not $Rehearse) {
-        $state = (Adb get-state | Select-Object -Last 1)
-        if ("$state".Trim() -ne 'device') {
-            Log "El telefono $Serial no esta conectado por ADB ($state): se reintenta en la proxima corrida."
-            Notify 'PhoneBox: version nueva esperando' "Hay PhoneBox $tag pero el telefono no esta conectado por USB. Se reintenta en la proxima corrida."
+        $found = Find-Phone
+        if (-not $found) {
+            Log 'No encontre el telefono por ADB (ni USB ni Wi-Fi): se reintenta en la proxima corrida.'
+            Notify 'PhoneBox: version nueva esperando' "Hay PhoneBox $tag pero el telefono no esta conectado por ADB (USB o Wi-Fi). Revisa que tenga la depuracion inalambrica activada. Se reintenta en la proxima corrida."
             return
         }
+        $Serial = $found
+        Log "Telefono: $Serial"
     }
     $gitDirPath = GitQ rev-parse --absolute-git-dir
     foreach ($busy in 'rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD') {
