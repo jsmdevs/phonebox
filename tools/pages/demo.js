@@ -1347,6 +1347,15 @@
       if (player.track === 1) return json({ status: 'ok', title, artist, synced: null, plain: DEMO_LYRICS.slice(1, 7).map((x) => x[1]).join('\n'), instrumental: false });
       return json({ status: 'notfound', title, artist });
     }
+    // fork: the made-up song "translated" (Google is not asked): every line but the "Ooh" ones gets a Spanish-looking line
+    if (path === '/api/lyrics/translation') {
+      const w = panelWidget(await config(), q.get('widget'), 'lyrics');
+      if (!['only', 'both'].includes(w?.options?.translate)) return json({ status: 'off' });
+      if (w?.options?.lookup !== true || player.track > 1) return json({ status: 'none' });
+      const lines = {};
+      for (const [, l] of DEMO_LYRICS) if (l && !l.startsWith('Ooh')) lines[l] = `ES: ${l}`;
+      return json({ status: 'ok', lang: 'en', target: w.options.translateTo || 'es', lines });
+    }
     if (path === '/api/steam/avatar') {
       const ada = q.get('id') === '76561198000000001';
       const letter = ada ? 'A' : 'L', fill = ada ? '#7c3aed' : '#2563eb';

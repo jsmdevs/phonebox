@@ -57,16 +57,31 @@ W.lyrics = {
     const wq = 'widget=' + encodeURIComponent(`${page.id}/${w.id}`);
     const list = h('div', 'ly-list');
     const note = h('div', 'ly-note');
-    box.append(h('div', 'w-title', o.title || t('w.lyrics.title')), list, note, h('div', 'ly-credit', 'LRCLIB'));
+    // fork: "Translate the lyrics" (off by default): only the translation, or the original with the translation below it
+    const trMode = o.translate === 'only' || o.translate === 'both' ? o.translate : null;
+    box.append(h('div', 'w-title', o.title || t('w.lyrics.title')), list, note, h('div', 'ly-credit', trMode ? 'LRCLIB · Google' : 'LRCLIB'));
     const offset = Math.max(-5000, Math.min(5000, Number(o.offset) || 0)); // ms: a positive value shows the lines earlier
     const perPlayer = parsePlayerOffsets(o.playerOffsets); // a lead that depends on the player (Apple Music needs one, others don't)
     const plainToo = o.plain !== false;
     let track = '', result = null, lines = [], rows = [], shown = -2, loading = false, retryAt = 0, timedShown = null, requestGen = 0;
+    // fork: the translations by original line (only lines whose translation says something new), and the answer's status
+    let tr = null, trStatus = '', trRetryAt = 0, trGen = 0;
+    const trOf = (text) => (trMode && tr && text ? tr[text.trim()] || null : null);
+    // one lyric line: as it is, its translation in its place, or the original with the translation below
+    const lineEl = (cls, text, empty) => {
+      if (!text) return h('div', cls, empty);
+      const other = trOf(text);
+      if (!other) return h('div', cls, text);
+      if (trMode === 'only') return h('div', cls + ' translated', other);
+      const el = h('div', cls + ' dual', h('span', 'ly-orig', text));
+      el.append(h('div', 'ly-tr', other));
+      return el;
+    };
     const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist, m.album, m.durMs].join('\n') : ''); // the agent only knows the computer's songs
     // a player that reports no timeline (no length) gives no position to follow
     const hasPosition = () => Number(media?.durMs) > 0;
     const say = (text) => { note.textContent = text; note.hidden = !text; };
-    const asPage = (texts) => texts.map((l) => h('div', 'ly-line' + (l.trim() ? '' : ' gap'), l.trim() || ' '));
+    const asPage = (texts) => texts.map((l) => lineEl('ly-line' + (l.trim() ? '' : ' gap'), l.trim(), ' '));
     const paint = () => {
       rows = []; shown = -2; timedShown = null; seekable = null;
       box.classList.remove('timed', 'plain');
@@ -85,9 +100,9 @@ W.lyrics = {
       if (lines.length && hasPosition()) {
         box.classList.add('timed');
         timedShown = true;
-        rows = lines.map((l) => h('div', 'ly-line' + (l.text ? '' : ' gap'), l.text || icon('music')));
+        rows = lines.map((l) => lineEl('ly-line' + (l.text ? '' : ' gap'), l.text, icon('music')));
         list.replaceChildren(...rows);
-        say('');
+        say(trMode && trStatus === 'error' ? t('w.lyrics.trError') : '');
         follow(true);
         return;
       }
@@ -158,6 +173,21 @@ W.lyrics = {
       result = answer && typeof answer === 'object' ? answer : { status: 'error' };
       if (result.status === 'error') retryAt = Date.now() + 30_000;
       lines = result.synced ? parseLrc(result.synced) : [];
+      tr = null; trStatus = '';
+      paint();
+      if (trMode && result.status === 'ok' && (lines.length || result.plain)) fetchTranslation(key);
+    };
+    // fork: the agent translates the song it found (once per song and language) and answers with the changed lines
+    const fetchTranslation = async (key) => {
+      const gen = ++trGen;
+      trStatus = 'loading';
+      let answer;
+      try { answer = await api(`/lyrics/translation?${wq}`, 'GET', 30_000); }
+      catch (_) { answer = { status: 'error' }; }
+      if (gen !== trGen || key !== track) return;
+      trStatus = answer && typeof answer === 'object' ? String(answer.status || 'error') : 'error';
+      tr = trStatus === 'ok' && answer.lines && typeof answer.lines === 'object' ? answer.lines : null;
+      if (trStatus === 'error') trRetryAt = Date.now() + 60_000;
       paint();
     };
     paint(); // nothing playing yet: the idle note until the first update brings a track
@@ -170,6 +200,7 @@ W.lyrics = {
           return;
         }
         if (key && result?.status === 'error' && !loading && Date.now() > retryAt) { fetchFor(key); return; }
+        if (key && trMode && trStatus === 'error' && result?.status === 'ok' && Date.now() > trRetryAt) fetchTranslation(key);
         // the player started or stopped reporting a position: follow the lines, or show them as a page
         if (timedShown !== null && timedShown !== hasPosition()) { paint(); return; }
         if (kind === 'fast' || kind === 'state') follow();

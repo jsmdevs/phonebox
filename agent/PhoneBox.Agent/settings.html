@@ -8752,7 +8752,7 @@ function renderNewBadges() {
   if (!newSeen.slugs.has(FORK_CPU_SENSORS)) $('lhmFork')?.append(newPill('fork'));
 }
 // Fork: a widget option the fork added gets the pill next to its name in the widget inspector until it is changed once.
-const FORK_WIDGET_OPTIONS = new Set(['clock.style']);
+const FORK_WIDGET_OPTIONS = new Set(['clock.style', 'lyrics.translate', 'lyrics.translateTo']);
 const forkOptionId = (w, o) => `fork:w:${w.type}.${o.key}`;
 function forkOptionLabel(w, o, label) {
   if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`)) return label;
