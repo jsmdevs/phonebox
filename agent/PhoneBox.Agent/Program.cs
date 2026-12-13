@@ -1537,8 +1537,12 @@ app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, Me
     var tc = store.Get().Translation;
     var access = new TranslatorAccess(w?.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, w?.Str("translateStyle"));
     // fork (About the song): with that widget on this phone in the same language, the description goes in the same request
-    await songInfo.PrepareForLyricsAsync(shown, device, LyricsTranslator.TargetOf(w), ct);
-    return Results.Json(await translator.TranslateAsync(LyricsTranslator.LinesOf(found), LyricsTranslator.TargetOf(w), access, ct));
+    // (only when the lyrics need translating: lyrics already in the language, or translated before, answer at once and
+    // never wait for Genius and the description)
+    var songLines = LyricsTranslator.LinesOf(found);
+    if (!translator.NeedsNoRequest(songLines, LyricsTranslator.TargetOf(w), access))
+        await songInfo.PrepareForLyricsAsync(shown, device, LyricsTranslator.TargetOf(w), ct);
+    return Results.Json(await translator.TranslateAsync(songLines, LyricsTranslator.TargetOf(w), access, ct));
 });
 // Fork: About the song: Genius's description of the song playing now (translated), or one Gemini writes when Genius has
 // none, for the asking widget ("widget=pageId/widgetId"). The Genius token and the Gemini key stay on this computer.
