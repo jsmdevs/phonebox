@@ -705,11 +705,15 @@ body.toast-bg .tchg-a.delete, body.toast-bg .tchg-c .del { color: var(--toast-er
 .art-wrap.art-openable { cursor: pointer; }
 .m-swap { display: inline-flex; font-size: 12px; padding: 2px; gap: 2px; border: 1px solid rgba(var(--ambient), .45); border-radius: 999px; background: rgba(255,255,255,.06); color: rgb(var(--ambient)); cursor: pointer; }
 .m-swap[hidden] { display: none; }
-/* fork: the streaming service's logo in the top corner (left of the computer/phone switch when that shows) */
-.m-service { position: absolute; top: clamp(8px, 4cqh, 18px); inset-inline-end: clamp(10px, 3cqw, 20px); z-index: 1; pointer-events: none; color: var(--text); line-height: 0; }
+/* fork: the streaming service's logo in the top corner (left of the computer/phone switch when that shows). It sits in
+   the cover's row: its top lines up with the cover's top (the cover is centred in the row) and its end edge with the
+   end of the progress bar and the volume, so it keeps the widget's own margin. */
+.m-top { position: relative; }
+.m-service { position: absolute; top: max(0px, calc(50% - min(58cqh, 34cqw) / 2)); inset-inline-end: 0; z-index: 1; pointer-events: none; color: var(--text); line-height: 0; }
+@supports not (height: 1cqh) { .m-service { top: max(0px, calc(50% - clamp(56px, 20vh, 160px) / 2)); } }
 .m-service:empty { display: none; }
 .m-service svg { width: clamp(16px, 10cqh, 34px); height: clamp(16px, 10cqh, 34px); display: block; }
-.m-swap:not([hidden]) ~ .m-service { inset-inline-end: calc(clamp(8px, 2.5cqw, 14px) + 64px); }
+.w-media:has(.m-swap:not([hidden])) .m-service { inset-inline-end: 64px; }
 .w-media:has(.m-service:not(:empty)) .m-text { padding-inline-end: clamp(18px, 9cqh, 32px); }
 .m-swap svg { width: 1.5em; height: 1.5em; padding: .25em; border-radius: 999px; fill: currentColor; opacity: .55; box-sizing: content-box; }
 .m-swap .sw-pc { background: rgb(var(--ambient)); color: #000; opacity: 1; }
