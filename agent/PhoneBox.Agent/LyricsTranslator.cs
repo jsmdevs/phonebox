@@ -29,6 +29,9 @@ public sealed record DescriptionAsk(string? Text, string Title, string Artist, s
     /// <summary>Fork: Genius's description when it was too short to show (the widget's minimum length): facts Gemini may use
     /// when it writes one (only with <see cref="Text"/> null).</summary>
     public string? GeniusNote { get; init; }
+    /// <summary>Fork: the About the song widget's "Extra instructions for Gemini" (e.g. "add trivia about the song"); only
+    /// used when Gemini writes the description (<see cref="Text"/> null), never when it translates Genius's.</summary>
+    public string? Instructions { get; init; }
 }
 
 /// <summary>Fork patch (About the song): ok (the description in <paramref name="Text"/>), none (Gemini knows nothing reliable
@@ -372,7 +375,7 @@ public sealed partial class LyricsTranslator : IDisposable
         }
         var body = new
         {
-            systemInstruction = new { parts = new[] { new { text = SongPrompt(target, access.Instructions, ask.Text is null) } } },
+            systemInstruction = new { parts = new[] { new { text = SongPrompt(target, access.Instructions, ask.Text is null, ask.Instructions) } } },
             contents = new[] { new { role = "user", parts = new[] { new { text = JsonSerializer.Serialize(user) } } } },
             generationConfig = new
             {
@@ -425,7 +428,7 @@ public sealed partial class LyricsTranslator : IDisposable
     }
 
     /// <summary>The system instruction for a song's description, with or without its lyrics to translate.</summary>
-    internal static string SongPrompt(string target, string? instructions, bool write)
+    internal static string SongPrompt(string target, string? instructions, bool write, string? writeInstructions = null)
     {
         var name = LanguageNames.GetValueOrDefault(target, target);
         var variety = NormalizeTarget(target) == "es" ? " (natural, neutral Latin American Spanish; voseo is not required)" : "";
@@ -448,6 +451,12 @@ public sealed partial class LyricsTranslator : IDisposable
             : $"\"description\" is the song's description from Genius. Translate it into {name}{variety} in \"description\": "
               + "natural prose, the same paragraphs (separated by a blank line), facts, names, titles and quotes' meaning; "
               + "no additions, notes or explanations. If it is already in " + name + ", return it unchanged.";
+        var asked = write ? (writeInstructions ?? "").Trim() : "";
+        if (asked.Length > MaxInstructions) asked = asked[..MaxInstructions];
+        if (asked.Length > 0)
+            prompt += "\n\nThe listener also asks this of the description (follow it within the format above: plain paragraphs in "
+                + $"{name}, no headings or lists; the same rule holds: only facts you are confident about, and if you know none "
+                + "for what they ask, leave that part out rather than guess): " + asked;
         var extra = (instructions ?? "").Trim();
         if (extra.Length > MaxInstructions) extra = extra[..MaxInstructions];
         return extra.Length > 0 ? prompt + "\n\nThe listener's own instructions (they never change the format above): " + extra : prompt;

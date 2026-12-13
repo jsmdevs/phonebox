@@ -97,7 +97,7 @@ public sealed partial class SongInfoService : IDisposable
         if (MediaService.Skips(w, media)) return new SongInfoResult("notstreaming");
         var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
         if (title.Length == 0) return new SongInfoResult("idle");
-        var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, MinGeniusChars(w), ct);
+        var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, MinGeniusChars(w), WriteInstructionsOf(w), ct);
         return result with { Title = title, Artist = artist };
     }
 
@@ -116,7 +116,7 @@ public sealed partial class SongInfoService : IDisposable
             if (w is null || MediaService.Skips(w, media)) return;
             var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
             if (title.Length == 0) return;
-            await Bundle(media, title, artist, deviceId, lyricsTarget, w.Bool("aiFallback") != false, MinGeniusChars(w), ct);
+            await Bundle(media, title, artist, deviceId, lyricsTarget, w.Bool("aiFallback") != false, MinGeniusChars(w), WriteInstructionsOf(w), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -129,10 +129,17 @@ public sealed partial class SongInfoService : IDisposable
     public const int DefaultMinGeniusChars = 250;
     public static int MinGeniusChars(WidgetConfig? w) => Math.Clamp(w?.Int("minGeniusChars") ?? DefaultMinGeniusChars, 0, 5000);
 
-    // one answer per song, language and fallback choice, however many widgets or endpoints ask at once
-    private async Task<SongInfoResult> Bundle(MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars, CancellationToken ct)
+    /// <summary>Fork: the widget's "Extra instructions for Gemini" (used only when Gemini writes the description).</summary>
+    public static string WriteInstructionsOf(WidgetConfig? w)
     {
-        var key = string.Join('\n', artist, title, target, ai, minChars).ToLowerInvariant();
+        var s = (w?.Str("aiInstructions") ?? "").Trim();
+        return s.Length > LyricsTranslator.MaxInstructions ? s[..LyricsTranslator.MaxInstructions] : s;
+    }
+
+    // one answer per song, language and fallback choice, however many widgets or endpoints ask at once
+    private async Task<SongInfoResult> Bundle(MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars, string asked, CancellationToken ct)
+    {
+        var key = string.Join('\n', artist, title, target, ai, minChars).ToLowerInvariant() + "\n" + asked;
         Task<SongInfoResult> task;
         lock (_gate)
         {
@@ -140,7 +147,7 @@ public sealed partial class SongInfoService : IDisposable
             if (_memory.TryGetValue(key, out var hit) && hit.Until > now) return hit.Result;
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => Load(key, media, title, artist, deviceId, target, ai, minChars));
+                running = Task.Run(() => Load(key, media, title, artist, deviceId, target, ai, minChars, asked));
                 _pending[key] = running;
                 _ = running.ContinueWith(done =>
                 {
@@ -153,7 +160,7 @@ public sealed partial class SongInfoService : IDisposable
         return await task.WaitAsync(ct);
     }
 
-    private async Task<SongInfoResult> Load(string key, MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars = 0)
+    private async Task<SongInfoResult> Load(string key, MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars = 0, string asked = "")
     {
         var cfg = _config.Get();
         var token = cfg.Genius?.Token?.Trim();
@@ -205,7 +212,8 @@ public sealed partial class SongInfoService : IDisposable
                 reasons.Add(new("genius", "short"));
             }
             if (text is null && !(ai && hasGemini)) return Remember(key, new SongInfoResult("none", Source: "genius") { Reasons = reasons }, 6 * 3600_000L);
-            var diskKey = DiskKey(target, text ?? (note is null ? "" : "short\n") + "ai\n" + artist + "\n" + title);
+            // a description Gemini writes depends on the widget's extra instructions: other instructions, another answer
+            var diskKey = DiskKey(target, text ?? (note is null ? "" : "short\n") + "ai\n" + artist + "\n" + title + (asked.Length > 0 ? "\n" + asked : ""));
             if (ReadDisk(diskKey) is { } saved) return Remember(key, saved, 24 * 3600_000L);
 
             var lines = new List<string>();
@@ -226,7 +234,7 @@ public sealed partial class SongInfoService : IDisposable
                 var found = await _lyrics.ForAsync(media, deviceId, lyricWidgets[0].Key, CancellationToken.None);
                 if (found.Status == "ok") context = LyricsTranslator.LinesOf(found);
             }
-            var ask = new DescriptionAsk(text, song?.Title ?? title, song?.Artist ?? artist, string.IsNullOrWhiteSpace(media.Album) ? null : media.Album.Trim()) { Lyrics = context, GeniusNote = note };
+            var ask = new DescriptionAsk(text, song?.Title ?? title, song?.Artist ?? artist, string.IsNullOrWhiteSpace(media.Album) ? null : media.Album.Trim()) { Lyrics = context, GeniusNote = note, Instructions = asked.Length > 0 ? asked : null };
             var desc = await _translator.DescribeAsync(lines, target, access, ask, CancellationToken.None);
             if (desc.Reasons is { } r1) reasons.AddRange(r1);
             var shortFallback = false;
