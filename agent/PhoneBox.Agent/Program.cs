@@ -1382,7 +1382,7 @@ app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, Me
     if (found.Status != "ok" || found.Instrumental && found.Synced is null && found.Plain is null)
         return Results.Json(new LyricsTranslation(found.Status == "error" ? "error" : "none", Target: LyricsTranslator.TargetOf(w)));
     var tc = store.Get().Translation;
-    var access = new TranslatorAccess(w?.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, w?.Str("translateStyle"));
+    var access = new TranslatorAccess(w?.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, w?.Str("translateStyle"), tc?.GeminiBackupModel);
     // fork (About the song): with that widget on this phone in the same language, the description goes in the same request
     // (only when the lyrics need translating: lyrics already in the language, or translated before, answer at once and
     // never wait for Genius and the description)

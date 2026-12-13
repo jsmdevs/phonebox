@@ -1378,6 +1378,9 @@ public sealed class TranslationConfig
     public string? GeminiKey { get; set; }
     /// <summary>The Gemini model; empty: <see cref="LyricsTranslator.DefaultGeminiModel"/>.</summary>
     public string? GeminiModel { get; set; }
+    /// <summary>Fork: the model asked right away when the first one is overloaded (500/503); empty:
+    /// <see cref="LyricsTranslator.DefaultGeminiBackupModel"/>, "off": no second try.</summary>
+    public string? GeminiBackupModel { get; set; }
 }
 
 /// <summary>Fork patch: Settings › Genius. The Client Access Token of the user's own API client (genius.com/api-clients),
@@ -2133,6 +2136,7 @@ public sealed partial class ConfigStore(string path)
         c.Translation ??= new();
         c.Translation.GeminiKey = string.IsNullOrWhiteSpace(c.Translation.GeminiKey) ? null : c.Translation.GeminiKey.Trim();
         c.Translation.GeminiModel = string.IsNullOrWhiteSpace(c.Translation.GeminiModel) ? null : c.Translation.GeminiModel.Trim();
+        c.Translation.GeminiBackupModel = string.IsNullOrWhiteSpace(c.Translation.GeminiBackupModel) ? null : c.Translation.GeminiBackupModel.Trim();
         c.Genius ??= new();
         c.Genius.Token = string.IsNullOrWhiteSpace(c.Genius.Token) ? null : c.Genius.Token.Trim();
         c.Slack ??= new();

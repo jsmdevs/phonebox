@@ -209,7 +209,7 @@ public sealed partial class SongInfoService : IDisposable
             if (ReadDisk(diskKey) is { } saved) return Remember(key, saved, 24 * 3600_000L);
 
             var lines = new List<string>();
-            var access = new TranslatorAccess(null, tc?.GeminiKey, tc?.GeminiModel);
+            var access = new TranslatorAccess(null, tc?.GeminiKey, tc?.GeminiModel, GeminiBackupModel: tc?.GeminiBackupModel);
             // the lyrics go along when a Synced lyrics widget on this phone translates into the same language; a lyrics
             // widget that only looks them up gives them as context for a description Gemini writes
             var lyricWidgets = PanelWidgets.KeyedFor(cfg, deviceId, "lyrics").Where(x => x.W.Bool("lookup") == true).ToList();
@@ -219,7 +219,7 @@ public sealed partial class SongInfoService : IDisposable
             {
                 var found = await _lyrics.ForAsync(media, deviceId, lw.Key, CancellationToken.None);
                 if (found.Status == "ok") lines = LyricsTranslator.LinesOf(found);
-                access = new TranslatorAccess(lw.W.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, lw.W.Str("translateStyle"));
+                access = new TranslatorAccess(lw.W.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, lw.W.Str("translateStyle"), tc?.GeminiBackupModel);
             }
             else if (text is null && lyricWidgets.Count > 0)
             {
