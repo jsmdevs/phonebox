@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace PhoneBox.Agent;
 
@@ -154,15 +155,23 @@ public sealed class SongInfoService : IDisposable
             // the lyrics go along when a Synced lyrics widget on this phone translates into the same language
             var lines = new List<string>();
             var access = new TranslatorAccess(null, tc?.GeminiKey, tc?.GeminiModel);
-            var lw = PanelWidgets.KeyedFor(cfg, deviceId, "lyrics")
-                .FirstOrDefault(x => x.W.Bool("lookup") == true && LyricsTranslator.ModeOf(x.W) is not null && LyricsTranslator.TargetOf(x.W) == target);
+            // the lyrics go along when a Synced lyrics widget on this phone translates into the same language; a lyrics
+            // widget that only looks them up gives them as context for a description Gemini writes
+            var lyricWidgets = PanelWidgets.KeyedFor(cfg, deviceId, "lyrics").Where(x => x.W.Bool("lookup") == true).ToList();
+            var lw = lyricWidgets.FirstOrDefault(x => LyricsTranslator.ModeOf(x.W) is not null && LyricsTranslator.TargetOf(x.W) == target);
+            List<string>? context = null;
             if (lw.W is not null)
             {
                 var found = await _lyrics.ForAsync(media, deviceId, lw.Key, CancellationToken.None);
                 if (found.Status == "ok") lines = LyricsTranslator.LinesOf(found);
                 access = new TranslatorAccess(lw.W.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, lw.W.Str("translateStyle"));
             }
-            var ask = new DescriptionAsk(text, song?.Title ?? title, song?.Artist ?? artist, string.IsNullOrWhiteSpace(media.Album) ? null : media.Album.Trim());
+            else if (text is null && lyricWidgets.Count > 0)
+            {
+                var found = await _lyrics.ForAsync(media, deviceId, lyricWidgets[0].Key, CancellationToken.None);
+                if (found.Status == "ok") context = LyricsTranslator.LinesOf(found);
+            }
+            var ask = new DescriptionAsk(text, song?.Title ?? title, song?.Artist ?? artist, string.IsNullOrWhiteSpace(media.Album) ? null : media.Album.Trim()) { Lyrics = context };
             var desc = await _translator.DescribeAsync(lines, target, access, ask, CancellationToken.None);
             lock (_gate) _failures = 0;
             if (desc.Status == "none") return Remember(key, new SongInfoResult("none", Source: "gemini"), 6 * 3600_000L);
@@ -198,12 +207,18 @@ public sealed class SongInfoService : IDisposable
         var key = (artist + "\n" + title).ToLowerInvariant();
         lock (_gate)
             if (_genius.TryGetValue(key, out var hit) && hit.Until > _clock()) return hit.Song;
-        using var search = new HttpRequestMessage(HttpMethod.Get, $"{Host}/search?q={Uri.EscapeDataString((title + " " + artist).Trim())}");
-        search.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        using var res = await _http.SendAsync(search);
-        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Genius answered {(int)res.StatusCode}");
-        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-        var id = BestHit(doc.RootElement, title, artist);
+        // Genius's search finds nothing for "Song (feat. A, B) [From X: Original Score]": the bare title first, then the
+        // whole one when that finds nothing
+        long? id = null;
+        foreach (var query in SearchTitles(title))
+        {
+            using var search = new HttpRequestMessage(HttpMethod.Get, $"{Host}/search?q={Uri.EscapeDataString((query + " " + artist).Trim())}");
+            search.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var res = await _http.SendAsync(search);
+            if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Genius answered {(int)res.StatusCode}");
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            if ((id = BestHit(doc.RootElement, query, artist)) is not null) break;
+        }
         GeniusSong? song = null;
         if (id is { } songId)
         {
@@ -220,6 +235,19 @@ public sealed class SongInfoService : IDisposable
             _genius[key] = (song, _clock() + (song is null ? 30 * 60_000L : 6 * 3600_000L));
         }
         return song;
+    }
+
+    /// <summary>The titles to search Genius with: without bracketed extras ("(feat. …)", "[From …]", "(Remastered 2011)")
+    /// and a " - Remastered…" or " - Live…" tail first, then the title as the player gave it.</summary>
+    internal static List<string> SearchTitles(string title)
+    {
+        var bare = Regex.Replace(title, @"\s*[\(\[（【][^\)\]）】]*[\)\]）】]", " ");
+        bare = Regex.Replace(bare, @"\s+-\s+.*\b(?:remaster(?:ed)?|live|version|mix|edit|mono|stereo|acoustic|demo|feat|ft|with)\b.*$", "", RegexOptions.IgnoreCase);
+        bare = Regex.Replace(bare, @"\s+", " ").Trim();
+        var list = new List<string>();
+        if (bare.Length > 0) list.Add(bare);
+        if (!string.Equals(bare, title.Trim(), StringComparison.OrdinalIgnoreCase)) list.Add(title.Trim());
+        return list;
     }
 
     /// <summary>The id of the search hit that is this song: a song whose artist matches, the title matching best.</summary>
