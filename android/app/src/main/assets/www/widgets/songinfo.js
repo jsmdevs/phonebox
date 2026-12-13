@@ -100,7 +100,7 @@ W.songinfo = {
       if (status !== 'ok') {
         stop(); body.replaceChildren(); credit.textContent = ''; bar.hidden = true;
         if (status === 'loading') song.hidden = !showSong || !song.textContent;
-        say(status === 'loading' ? t('w.songinfo.loading') : status === 'off' ? t('w.songinfo.off') : status === 'idle' ? t('w.songinfo.idle')
+        say(status === 'loading' ? t('w.songinfo.loading') : status === 'off' ? t('w.songinfo.off') : status === 'idle' ? t('w.songinfo.idle') : status === 'notstreaming' ? t('w.streamingOnly')
           : a?.setup ? t('w.songinfo.setup') : status === 'none' ? t('w.songinfo.none') : t('w.songinfo.error'));
         return;
       }
