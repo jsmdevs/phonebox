@@ -26,6 +26,8 @@ public sealed class SongInfoServiceTests : IDisposable
         public List<string> Genius { get; } = [];
         public List<JsonObject> Gemini { get; } = [];
         public string? GeniusAuth { get; private set; }
+        public HttpStatusCode GeminiCode { get; set; } = HttpStatusCode.OK;
+        public int Google { get; private set; }
         public string GeminiDescription { get; set; } = "«Midnight Circuit» es el sencillo principal.\n\nEl narrador maneja de noche.";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -47,6 +49,14 @@ public sealed class SongInfoServiceTests : IDisposable
                 return LyricsFound
                     ? Json(new[] { new { trackName = "Midnight Circuit", artistName = "Neon Harbor", albumName = "", duration = 200, instrumental = false, plainLyrics = "Hold the current\nDon't let go", syncedLyrics = (string?)null } })
                     : Json(Array.Empty<object>());
+            if (uri.Host == "translate.googleapis.com")
+            {
+                Google++;
+                var q = System.Web.HttpUtility.ParseQueryString(uri.Query)["q"]!;
+                return Json(new object[] { new object[] { new object[] { "ES " + q, q } }, null!, "en" });
+            }
+            if (uri.Host.Contains("generativelanguage") && GeminiCode != HttpStatusCode.OK)
+                return new HttpResponseMessage(GeminiCode) { Content = new StringContent("""{"error":{"code":503,"status":"UNAVAILABLE"}}""") };
             if (uri.Host.Contains("generativelanguage"))
             {
                 var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
@@ -348,6 +358,23 @@ public sealed class SongInfoServiceTests : IDisposable
         var media = new MediaSnapshot("VLC media player", "Midnight Circuit", "Neon Harbor", "", true, 1000, 200_000, 0, true);
         Assert.NotEqual("notstreaming", (await info.ForAsync(media, null, "p/s", CancellationToken.None)).Status);
         Assert.NotEmpty(net.Genius);
+    }
+
+    [Fact]
+    public async Task GeminiDownDoesNotStopTheNextSongBeingLookedUp()
+    {
+        // song A: Genius has nothing and Gemini is overloaded -> error; song B: Genius has a description -> shown at
+        // at once (Google asked to translate while Gemini rests), not the error of song A
+        var net = new Net { Description = "?", LyricsFound = false, GeminiCode = HttpStatusCode.ServiceUnavailable };
+        var (info, _, _) = Make(Config(lyricsWidget: false), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("error", a.Status);
+        net.Description = Desc;
+        var other = new MediaSnapshot("Spotify", "Other Song", "Neon Harbor", "", true, 1000, 200_000, 0, true);
+        var b = await info.ForAsync(other, null, "p/s", CancellationToken.None);
+        Assert.Equal("ok", b.Status);
+        Assert.Equal("genius", b.Source);
+        Assert.True(net.Google > 0, $"google not asked; {b.TranslatedBy} {b.Text} {string.Join(",", b.Reasons?.Select(r => r.Source + ":" + r.Code) ?? [])}");
     }
 
     [Fact]
