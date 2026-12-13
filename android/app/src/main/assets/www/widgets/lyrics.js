@@ -332,6 +332,8 @@ W.lyrics = {
       if (s === 'off') { list.replaceChildren(); say(t('w.lyrics.off')); return; }
       // the agent found nothing to look up (a title that is all "(Official Video)", say): as with nothing playing
       if (s === 'idle') { list.replaceChildren(); say(t('w.lyrics.idle')); return; }
+      // fork: not from a streaming service (plain YouTube, a local player): nothing was looked up
+      if (s === 'notstreaming') { list.replaceChildren(); say(t('w.streamingOnly')); return; }
       // an error, or a status this version of the panel does not know
       if (s !== 'ok' && s !== 'notfound') { list.replaceChildren(); say(t('w.lyrics.error')); return; }
       if (s === 'notfound' || (s === 'ok' && !result.instrumental && !lines.length && !(plainToo && result.plain))) {

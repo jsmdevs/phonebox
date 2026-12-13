@@ -31,7 +31,7 @@ public sealed record GeniusSong(long Id, string Title, string Artist, string? Ur
 public sealed class SongInfoService : IDisposable
 {
     public const string Host = "https://api.genius.com";
-    internal const int MemorySongs = 100, DiskFiles = 500;
+    internal const int MemorySongs = 100;
     internal const long FirstBackoffMs = 60_000, MaxBackoffMs = 30 * 60_000;
 
     private readonly ConfigStore _config;
@@ -80,6 +80,7 @@ public sealed class SongInfoService : IDisposable
         var w = PanelWidgets.Find(_config.Get(), deviceId, widget, "songinfo");
         if (w is null || w.Bool("lookup") == false) return new SongInfoResult("off");
         if (media is null || string.IsNullOrWhiteSpace(media.Title)) return new SongInfoResult("idle");
+        if (MediaService.Skips(w, media)) return new SongInfoResult("notstreaming");
         var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
         if (title.Length == 0) return new SongInfoResult("idle");
         var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, ct);
@@ -98,7 +99,7 @@ public sealed class SongInfoService : IDisposable
             if (media is null || string.IsNullOrWhiteSpace(media.Title)) return;
             var cfg = _config.Get();
             var w = PanelWidgets.OnPagesFor(cfg, deviceId, "songinfo").FirstOrDefault(x => x.Bool("lookup") != false && TargetOf(x) == lyricsTarget);
-            if (w is null) return;
+            if (w is null || MediaService.Skips(w, media)) return;
             var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
             if (title.Length == 0) return;
             await Bundle(media, title, artist, deviceId, lyricsTarget, w.Bool("aiFallback") != false, ct);
@@ -344,9 +345,7 @@ public sealed class SongInfoService : IDisposable
             var tmp = Path.Combine(_cacheDir, key + ".tmp");
             File.WriteAllText(tmp, JsonSerializer.Serialize(result with { Title = null, Artist = null }, JsonOpts));
             File.Move(tmp, Path.Combine(_cacheDir, key + ".json"), overwrite: true);
-            var files = new DirectoryInfo(_cacheDir).GetFiles("*.json");
-            if (files.Length > DiskFiles)
-                foreach (var old in files.OrderBy(f => f.LastWriteTimeUtc).Take(files.Length - DiskFiles)) old.Delete();
+            // fork: every song is kept (the user's choice): a few KB each
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
