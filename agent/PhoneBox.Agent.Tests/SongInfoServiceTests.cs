@@ -217,6 +217,36 @@ public sealed class SongInfoServiceTests : IDisposable
         else Assert.Equal([bare, title], list);
     }
 
+    [Theory]
+    [InlineData("YouTube", null, false)]
+    [InlineData("VLC media player", null, false)]
+    [InlineData("Google Chrome", "youtubemusic", true)]
+    [InlineData("TIDAL", null, true)]
+    public async Task OnlyMusicFromAStreamingServiceIsLookedUp(string app, string? service, bool asked)
+    {
+        var net = new Net();
+        var cfg = Config();
+        var (info, _, lyrics) = Make(cfg, net);
+        var media = new MediaSnapshot(app, "Midnight Circuit", "Neon Harbor", "", true, 1000, 200_000, 0, true) { Service = service };
+        var a = await info.ForAsync(media, null, "p/s", CancellationToken.None);
+        var l = await lyrics.ForAsync(media, null, "p/l", CancellationToken.None);
+        Assert.Equal(asked, a.Status != "notstreaming");
+        Assert.Equal(asked, l.Status != "notstreaming");
+        Assert.Equal(asked, net.Genius.Count > 0);
+    }
+
+    [Fact]
+    public async Task WithTheStreamingOptionOffAnyPlayerIsLookedUp()
+    {
+        var path = Path.Combine(_dir, "any.json");
+        File.WriteAllText(path, """{"genius":{"token":"t"},"pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"s","type":"songinfo","x":0,"y":0,"w":6,"h":4,"options":{"streamingOnly":false}}]}]}""");
+        var net = new Net();
+        var (info, _, _) = Make(new ConfigStore(path), net);
+        var media = new MediaSnapshot("VLC media player", "Midnight Circuit", "Neon Harbor", "", true, 1000, 200_000, 0, true);
+        Assert.NotEqual("notstreaming", (await info.ForAsync(media, null, "p/s", CancellationToken.None)).Status);
+        Assert.NotEmpty(net.Genius);
+    }
+
     [Fact]
     public void TheBestHitIsTheSongByThatArtist()
     {
