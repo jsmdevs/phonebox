@@ -84,14 +84,14 @@ public sealed class SongInfoServiceTests : IDisposable
         private static HttpResponseMessage Json(object o) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(o), Encoding.UTF8, "application/json") };
     }
 
-    private ConfigStore Config(bool lyricsWidget = true, string genius = "genius-token", string gemini = "gemini-key", bool ai = true, int minChars = 0)
+    private ConfigStore Config(bool lyricsWidget = true, string genius = "genius-token", string gemini = "gemini-key", bool ai = true, int minChars = 0, string asked = "")
     {
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".json");
         var lyrics = lyricsWidget ? """,{"id":"l","type":"lyrics","x":0,"y":0,"w":6,"h":4,"options":{"lookup":true,"translate":"only","translateTo":"es"}}""" : "";
         var aiOn = ai ? "true" : "false";
         File.WriteAllText(path, $$$"""
             {"translation":{"geminiKey":"{{{gemini}}}"},"genius":{"token":"{{{genius}}}"},
-             "pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"s","type":"songinfo","x":6,"y":0,"w":6,"h":4,"options":{"translateTo":"es","aiFallback":{{{aiOn}}},"minGeniusChars":{{{minChars}}}}}{{{lyrics}}}]}]}
+             "pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"s","type":"songinfo","x":6,"y":0,"w":6,"h":4,"options":{"translateTo":"es","aiFallback":{{{aiOn}}},"minGeniusChars":{{{minChars}}},"aiInstructions":{{{JsonSerializer.Serialize(asked)}}}}}{{{lyrics}}}]}]}
             """);
         return new ConfigStore(path);
     }
@@ -106,6 +106,44 @@ public sealed class SongInfoServiceTests : IDisposable
     }
 
     private static string UserText(JsonObject req) => req["contents"]![0]!["parts"]![0]!["text"]!.GetValue<string>();
+    private static string SystemText(JsonObject req) => req["systemInstruction"]!["parts"]![0]!["text"]!.GetValue<string>();
+
+    [Fact]
+    public async Task TheWidgetsExtraInstructionsGoToGeminiWhenItWritesTheDescription()
+    {
+        var net = new Net { Description = "?", LyricsFound = false };
+        var (info, _, _) = Make(Config(lyricsWidget: false, asked: "Add trivia about the song"), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("gemini", a.Source);
+        Assert.Contains("Add trivia about the song", SystemText(net.Gemini.Single()));
+    }
+
+    [Fact]
+    public async Task TheWidgetsExtraInstructionsAreNotUsedForGeniussDescription()
+    {
+        var net = new Net { LyricsFound = false };
+        var (info, _, _) = Make(Config(lyricsWidget: false, asked: "Add trivia about the song"), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("genius", a.Source);
+        Assert.DoesNotContain("Add trivia", SystemText(net.Gemini.Single()));
+    }
+
+    [Fact]
+    public async Task NewExtraInstructionsWriteTheDescriptionAgain()
+    {
+        var dir = Path.Combine(_dir, "song-info-" + Guid.NewGuid().ToString("N"));
+        var net = new Net { Description = "?", LyricsFound = false };
+        var (first, _, _) = Make(Config(lyricsWidget: false), net, dir);
+        Assert.Equal("ok", (await first.ForAsync(Track(), null, "p/s", CancellationToken.None)).Status);
+        var (second, _, _) = Make(Config(lyricsWidget: false), net, dir);
+        await second.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Single(net.Gemini);
+        var (third, _, _) = Make(Config(lyricsWidget: false, asked: "Add trivia"), net, dir);
+        Assert.Equal("ok", (await third.ForAsync(Track(), null, "p/s", CancellationToken.None)).Status);
+        Assert.Equal(2, net.Gemini.Count);
+    }
 
     [Fact]
     public async Task AGeniusDescriptionShorterThanTheMinimumIsWrittenByGeminiFromIt()
