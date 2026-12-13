@@ -36,3 +36,20 @@ test('the service comes from the agent, then from the player name; unknown playe
   });
   expect(out).toEqual(['youtubemusic', 'tidal', 'applemusic', null, null, '', '']);
 });
+
+test('the logo keeps the widget margin: its top on the cover top, its end on the progress bar end', async ({ page }) => {
+  await showMedia(page);
+  const logo = await page.locator('.w-media .m-service svg').boundingBox();
+  const art = await page.locator('.w-media .art-wrap').boundingBox(), bar = await page.locator('.w-media .bar').boundingBox();
+  expect(Math.abs(logo.y - art.y)).toBeLessThan(1.5);
+  expect(Math.abs(logo.x + logo.width - (bar.x + bar.width))).toBeLessThan(1.5);
+});
+
+test('SVGL logos come first, Simple Icons fill in for the rest', async ({ page }) => {
+  await page.goto('/panel/');
+  const out = await page.evaluate(async () => {
+    const { serviceLogoSvg } = await import('./widgets/service-logos.js');
+    return ['spotify', 'deezer'].map((service) => /<image /.test(serviceLogoSvg({ service })));
+  });
+  expect(out).toEqual([true, false]);
+});
