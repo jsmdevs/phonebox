@@ -65,7 +65,8 @@ public sealed record SongReason(string Source, string Code, int? Status = null, 
     }
 }
 
-public sealed record TranslatorAccess(string? Email = null, string? GeminiKey = null, string? GeminiModel = null, string? Instructions = null)
+public sealed record TranslatorAccess(string? Email = null, string? GeminiKey = null, string? GeminiModel = null, string? Instructions = null,
+    string? GeminiBackupModel = null)
 {
     internal bool HasGemini => !string.IsNullOrWhiteSpace(GeminiKey);
 }
@@ -91,6 +92,9 @@ public sealed partial class LyricsTranslator : IDisposable
     public const string GeminiHost = "https://generativelanguage.googleapis.com";
     /// <summary>Google's alias for its newest Flash-Lite model.</summary>
     public const string DefaultGeminiModel = "gemini-flash-lite-latest";
+    /// <summary>Fork: the model asked once more, right away, when the first one answers that it is overloaded (500/503).
+    /// Google's alias for its newest Flash model; "off" turns the second try off.</summary>
+    public const string DefaultGeminiBackupModel = "gemini-flash-latest";
     /// <summary>Gemini's rest after a refusal (quota or rate limit): 5 minutes, doubled for each refusal in a row (at most 40).
     /// A rejected key or model rests <see cref="GeminiBadKeyRestMs"/>.</summary>
     internal const long GeminiRestMs = 5 * 60_000, GeminiBadKeyRestMs = 30 * 60_000;
@@ -270,7 +274,7 @@ public sealed partial class LyricsTranslator : IDisposable
             {
                 // a description to write gets the lyrics as context even when they need no translating
                 var asked = ask.Text is null && !withLyrics && lines.Count > 0 && ask.Lyrics is null ? ask with { Lyrics = lines } : ask;
-                var (lyrics, description) = await DescribeGemini(withLyrics ? lines : [], target, access, asked).WaitAsync(ct);
+                var (lyrics, description) = await WithBackupModel(access, a => DescribeGemini(withLyrics ? lines : [], target, a, asked), "song description").WaitAsync(ct);
                 lock (_gate) _geminiRefusals = 0;
                 if (withLyrics && lyrics is not null)
                 {
@@ -401,7 +405,8 @@ public sealed partial class LyricsTranslator : IDisposable
             catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
             var code = (int)res.StatusCode;
             var badKey = code is 401 or 403 or 404 || (code == 400 && status is "INVALID_ARGUMENT" or "FAILED_PRECONDITION");
-            throw new GeminiException($"Gemini answered {code}{(status.Length > 0 ? " " + status : "")}", badKey);
+            var overloaded = code is 500 or 502 or 503 or 504 || status == "UNAVAILABLE";
+            throw new GeminiException($"Gemini answered {code}{(status.Length > 0 ? " " + status : "")}", badKey, overloaded);
         }
         var (lang, translated, description) = ParseGeminiSong(text);
         LyricsTranslation? lyrics = null;
@@ -503,7 +508,7 @@ public sealed partial class LyricsTranslator : IDisposable
         {
             try
             {
-                var viaGemini = await TranslateGemini(lines, target, access.GeminiKey!.Trim(), access.GeminiModel, access.Instructions);
+                var viaGemini = await WithBackupModel(access, a => TranslateGemini(lines, target, a.GeminiKey!.Trim(), a.GeminiModel, a.Instructions), "lyrics translation");
                 lock (_gate) _geminiRefusals = 0;
                 return viaGemini;
             }
@@ -547,9 +552,31 @@ public sealed partial class LyricsTranslator : IDisposable
     }
 
     /// <summary>Gemini refused or answered with something unusable. <see cref="BadKey"/>: the key or the model was rejected.</summary>
-    internal sealed class GeminiException(string message, bool badKey = false) : Exception(message)
+    internal sealed class GeminiException(string message, bool badKey = false, bool overloaded = false) : Exception(message)
     {
         public bool BadKey { get; } = badKey;
+        /// <summary>Google answered 500/502/503/504 or UNAVAILABLE: the model has no room now, another one may.</summary>
+        public bool Overloaded { get; } = overloaded;
+    }
+
+    /// <summary>Fork: the backup model for <paramref name="access"/>, or null when it is off or the same as the first.</summary>
+    internal static string? BackupModelOf(TranslatorAccess access)
+    {
+        var b = (access.GeminiBackupModel ?? "").Trim();
+        if (b.Equals("off", StringComparison.OrdinalIgnoreCase) || b.Equals("none", StringComparison.OrdinalIgnoreCase)) return null;
+        var backup = b.Length == 0 ? DefaultGeminiBackupModel : NormalizeModel(b);
+        return backup == NormalizeModel(access.GeminiModel) ? null : backup;
+    }
+
+    /// <summary>Fork: asks the first model; when it is overloaded, asks the backup model once before giving up.</summary>
+    private async Task<T> WithBackupModel<T>(TranslatorAccess access, Func<TranslatorAccess, Task<T>> ask, string what)
+    {
+        try { return await ask(access); }
+        catch (GeminiException ex) when (ex.Overloaded && BackupModelOf(access) is { } backup)
+        {
+            _log.LogInformation("{What}: Gemini {Model} overloaded ({Msg}), trying {Backup}", what, NormalizeModel(access.GeminiModel), ex.Message, backup);
+            return await ask(access with { GeminiModel = backup });
+        }
     }
 
     private static readonly JsonSerializerOptions GeminiJson = new(JsonSerializerDefaults.Web);
@@ -598,7 +625,8 @@ public sealed partial class LyricsTranslator : IDisposable
             var code = (int)res.StatusCode;
             // 400 INVALID_ARGUMENT for a bad key, 403 for a key without access, 404 for an unknown model
             var badKey = code is 401 or 403 or 404 || (code == 400 && status is "INVALID_ARGUMENT" or "FAILED_PRECONDITION");
-            throw new GeminiException($"Gemini answered {code}{(status.Length > 0 ? " " + status : "")}", badKey);
+            var overloaded = code is 500 or 502 or 503 or 504 || status == "UNAVAILABLE";
+            throw new GeminiException($"Gemini answered {code}{(status.Length > 0 ? " " + status : "")}", badKey, overloaded);
         }
         var (lang, translated) = ParseGemini(text);
         if (translated.Count != lines.Count) throw new GeminiException($"Gemini gave {translated.Count} lines for {lines.Count}");
