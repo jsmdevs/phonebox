@@ -269,6 +269,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "Your email for MyMemory, the backup translator (optional: raises its free limit from 5,000 to 50,000 characters a day; it is sent to MyMemory)": "Tu email para MyMemory, el traductor de respaldo (opcional: sube su límite gratis de 5.000 a 50.000 caracteres por día; se le manda a MyMemory)",
       "Extra instructions for the AI translator (Gemini only; optional, e.g. 'use Rioplatense Spanish with voseo')": "Instrucciones extra para el traductor con IA (solo Gemini; opcional, por ejemplo 'usá español rioplatense con voseo')",
       "Don't translate": "No traducir",
+      "Logo of the music service (Spotify, TIDAL, Apple Music, YouTube Music, Deezer…) in the top corner; none for other players": "Logo del servicio de música (Spotify, TIDAL, Apple Music, YouTube Music, Deezer…) en la esquina de arriba; ninguno para otros reproductores",
       "Only the translation": "Solo la traducción",
       "Original with the translation below": "Original con la traducción debajo",
       "Translate into (a line already in this language is shown once)": "Idioma de la traducción (una línea que ya está en ese idioma se muestra una sola vez)",
