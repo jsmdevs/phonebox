@@ -5,6 +5,8 @@ namespace PhoneBox.Agent;
 /// <summary>Watches and controls the current Windows media session (Spotify, browsers, ...).</summary>
 public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
 {
+    private readonly MediaServiceLookup _service = new(log); // fork: the streaming service's logo on Now playing
+
     private GlobalSystemMediaTransportControlsSessionManager? _mgr;
     private volatile MediaSnapshot? _snap;
     private readonly MediaArtworkCache _art = new();
@@ -159,9 +161,10 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
         var durMs = (long)Math.Max(0, (tl.EndTime - tl.StartTime).TotalMilliseconds);
         var posMs = MediaTimeline.AdvancePositionMs((long)tl.Position.TotalMilliseconds, elapsedMs, playing, rate, durMs);
 
+        var app = MediaAppName.Friendly(s.SourceAppUserModelId);
         _control = s; // the session Control/PauseAsync use is published with the snapshot that describes it
         _snap = new MediaSnapshot(
-            App: MediaAppName.Friendly(s.SourceAppUserModelId),
+            App: app,
             Title: props.Title ?? "",
             Artist: props.Artist ?? "",
             Album: props.AlbumTitle ?? "",
@@ -173,6 +176,7 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
             PlaybackRate: rate)
         {
             SampledAt = sampledAt, SourceId = s.SourceAppUserModelId,
+            Service = _service.For(s.SourceAppUserModelId, app, props.Title ?? "", props.Artist ?? ""),
             Players = players.Count, PlayerIndex = Math.Max(0, players.FindIndex(x => x.SourceAppUserModelId == s.SourceAppUserModelId)),
         };
     }

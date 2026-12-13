@@ -1,4 +1,5 @@
 import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
+import { serviceLogoSvg } from './service-logos.js'; // fork: the streaming service's logo in Now playing's corner
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
 import { invalidateDeckState, deckState, listenToggleButton } from './controls.js';
@@ -342,6 +343,17 @@ W.media = {
     const current = () => resolved().media;
     const img = q('.art'), vol = q('.volr');
     const sourceIcon = q('.m-source-icon');
+    // fork: the logo of the streaming service playing (Spotify, TIDAL, …) in the top corner; none for other players
+    const serviceLogo = h('div', 'm-service');
+    serviceLogo.setAttribute('aria-hidden', 'true');
+    box.append(serviceLogo);
+    let serviceSvg = '';
+    const showService = (m) => {
+      const svg = o.serviceLogo === false || !m ? '' : serviceLogoSvg(m);
+      if (svg === serviceSvg) return;
+      serviceSvg = svg;
+      serviceLogo.innerHTML = svg;
+    };
     const sourceIcons = {
       YouTube: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="5" fill="#ff0033"/><path d="m10 8 6 4-6 4z" fill="#fff"/></svg>',
       'YouTube Music': '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#ff0033"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#fff" stroke-width="1.4"/><path d="m10 8.5 5.5 3.5-5.5 3.5z" fill="#fff"/></svg>',
@@ -629,6 +641,7 @@ W.media = {
           counter.hidden = true;
           top.style.touchAction = '';
           sourceIcon.replaceChildren();
+          showService(null);
           q('.m-title').textContent = t('w.nothingPlaying');
           q('.m-artist').textContent = t('w.pressToResume');
           q('.fill').style.width = '0';
@@ -644,6 +657,7 @@ W.media = {
         counter.hidden = !canSwitch;
         top.style.touchAction = canSwitch ? 'pan-y' : '';
         sourceIcon.innerHTML = sourceIcons[m.app] || '';
+        showService(m);
         q('.m-title').textContent = m.title || tp('Unknown track');
         q('.m-artist').textContent = [m.artist, m.album].filter(Boolean).join(' · ') || '—';
         if (m.app === 'Internet Radio' && !(m.durMs > 0)) {

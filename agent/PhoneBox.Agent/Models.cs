@@ -18,6 +18,11 @@ public sealed record MediaSnapshot(string App, string Title, string Artist, stri
     public int Players { get; init; }
     public int PlayerIndex { get; init; }
 
+    /// <summary>Fork: the music streaming service playing ("spotify", "tidal", …) for the logo in Now playing's corner;
+    /// null (left out) when the player is not one the agent knows.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Service { get; init; }
+
     /// <summary>
     /// How old PosMs is at the moment this is serialized. The phone adds it to what it counts from the arrival, so a
     /// sample that waited for the next 1 s tick (and one a second old when the monitor read it) is not shown late.
