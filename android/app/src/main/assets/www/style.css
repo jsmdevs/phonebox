@@ -528,6 +528,12 @@ body.night #navCard, body.night #navChip, body.night #restCard { display: none; 
 .m-app { display: flex; align-items: center; gap: 5px; font-size: clamp(9px, 4.5cqh, 13px); letter-spacing: .12em; text-transform: uppercase; color: rgb(var(--ambient)); font-weight: 600; }
 .m-swap { position: absolute; top: clamp(6px, 3cqh, 12px); inset-inline-end: clamp(8px, 2.5cqw, 14px); z-index: 1; display: inline-flex; font-size: 12px; padding: 2px; gap: 2px; border: 1px solid rgba(var(--ambient), .45); border-radius: 999px; background: rgba(255,255,255,.06); color: rgb(var(--ambient)); cursor: pointer; }
 .m-swap[hidden] { display: none; }
+/* fork: the streaming service's logo in the top corner (left of the computer/phone switch when that shows) */
+.m-service { position: absolute; top: clamp(8px, 4cqh, 18px); inset-inline-end: clamp(10px, 3cqw, 20px); z-index: 1; pointer-events: none; color: var(--text); line-height: 0; }
+.m-service:empty { display: none; }
+.m-service svg { width: clamp(16px, 10cqh, 34px); height: clamp(16px, 10cqh, 34px); display: block; }
+.m-swap:not([hidden]) ~ .m-service { inset-inline-end: calc(clamp(8px, 2.5cqw, 14px) + 64px); }
+.w-media:has(.m-service:not(:empty)) .m-text { padding-inline-end: clamp(18px, 9cqh, 32px); }
 .m-swap svg { width: 1.5em; height: 1.5em; padding: .25em; border-radius: 999px; fill: currentColor; opacity: .55; box-sizing: content-box; }
 .m-swap .sw-pc { background: rgb(var(--ambient)); color: #000; opacity: 1; }
 .m-swap.phone .sw-pc { background: none; color: inherit; opacity: .55; }
