@@ -168,6 +168,8 @@ public sealed class AgentConfig
     public SlackConfig Slack { get; set; } = new();
     /// <summary>Fork patch: the Synced lyrics translation's Gemini key and model (the key stays on this computer and is never sent to the phone).</summary>
     public TranslationConfig Translation { get; set; } = new();
+    /// <summary>Fork patch: the About the song widget's Genius token (stays on this computer, never sent to the phone).</summary>
+    public GeniusConfig Genius { get; set; } = new();
     /// <summary>Ollama Cloud quotas: the API key is write-only and stays on this computer (OLLAMA_API_KEY is used without one).</summary>
     public OllamaConfig Ollama { get; set; } = new();
     /// <summary>Z.ai (GLM Coding Plan) quotas: the API key is write-only and stays on this computer (ZAI_API_KEY is used without one).</summary>
@@ -1786,6 +1788,13 @@ public sealed class TranslationConfig
     public string? GeminiModel { get; set; }
 }
 
+/// <summary>Fork patch: Settings › Genius. The Client Access Token of the user's own API client (genius.com/api-clients),
+/// for the About the song widget.</summary>
+public sealed class GeniusConfig
+{
+    public string? Token { get; set; }
+}
+
 public sealed class SteamConfig
 {
     public bool Enabled { get; set; }
@@ -2911,6 +2920,8 @@ public sealed partial class ConfigStore(string path)
         c.Translation ??= new();
         c.Translation.GeminiKey = string.IsNullOrWhiteSpace(c.Translation.GeminiKey) ? null : c.Translation.GeminiKey.Trim();
         c.Translation.GeminiModel = string.IsNullOrWhiteSpace(c.Translation.GeminiModel) ? null : c.Translation.GeminiModel.Trim();
+        c.Genius ??= new();
+        c.Genius.Token = string.IsNullOrWhiteSpace(c.Genius.Token) ? null : c.Genius.Token.Trim();
         c.Slack ??= new();
         c.Slack.Token = string.IsNullOrWhiteSpace(c.Slack.Token) ? null : c.Slack.Token.Trim();
         c.Ollama ??= new();

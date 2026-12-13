@@ -229,6 +229,8 @@ builder.Services.AddSingleton(sp => new GameCovers(sp.GetRequiredService<ILogger
 builder.Services.AddSingleton<OtherGames>();
 builder.Services.AddSingleton(sp => new LyricsService(sp.GetRequiredService<ConfigStore>(), sp.GetRequiredService<ILogger<LyricsService>>()));
 builder.Services.AddSingleton(sp => new LyricsTranslator(sp.GetRequiredService<ILogger<LyricsTranslator>>())); // fork: lyrics translation
+builder.Services.AddSingleton(sp => new SongInfoService(sp.GetRequiredService<ConfigStore>(), sp.GetRequiredService<LyricsService>(),
+    sp.GetRequiredService<LyricsTranslator>(), sp.GetRequiredService<ILogger<SongInfoService>>())); // fork: About the song
 AddMonitor<BatteryMonitor>(builder.Services);
 AddMonitor<RuleEngine>(builder.Services);
 AddMonitor<ChargeGuard>(builder.Services);
@@ -1503,7 +1505,7 @@ app.MapGet("/api/lyrics", async (string? widget, HttpRequest req, MediaMonitor m
 // The lines go to Gemini when Settings › Lyrics translation has a key, else (or when it refuses) to Google Translate's free
 // endpoint, then MyMemory, once per song and language (kept in memory and on disk).
 app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, LyricsService lyrics,
-    LyricsTranslator translator, ConfigStore store, CancellationToken ct) =>
+    LyricsTranslator translator, SongInfoService songInfo, ConfigStore store, CancellationToken ct) =>
 {
     var device = req.Headers["X-PhoneBox-Device"].ToString();
     var w = PanelWidgets.Find(store.Get(), device, widget, "lyrics");
@@ -1515,7 +1517,17 @@ app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, Me
         return Results.Json(new LyricsTranslation(found.Status == "error" ? "error" : "none", Target: LyricsTranslator.TargetOf(w)));
     var tc = store.Get().Translation;
     var access = new TranslatorAccess(w?.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, w?.Str("translateStyle"));
+    // fork (About the song): with that widget on this phone in the same language, the description goes in the same request
+    await songInfo.PrepareForLyricsAsync(shown, device, LyricsTranslator.TargetOf(w), ct);
     return Results.Json(await translator.TranslateAsync(LyricsTranslator.LinesOf(found), LyricsTranslator.TargetOf(w), access, ct));
+});
+// Fork: About the song: Genius's description of the song playing now (translated), or one Gemini writes when Genius has
+// none, for the asking widget ("widget=pageId/widgetId"). The Genius token and the Gemini key stay on this computer.
+app.MapGet("/api/songinfo", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, SongInfoService songInfo, CancellationToken ct) =>
+{
+    var shown = deck.EffectiveMedia(media.Snapshot());
+    if (shown?.App == "Internet Radio") shown = null;
+    return Results.Json(await songInfo.ForAsync(shown, req.Headers["X-PhoneBox-Device"].ToString(), widget, ct));
 });
 
 // Battery levels of wireless devices (headphones, mice, keyboards…), for the Device batteries widget.
