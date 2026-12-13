@@ -204,6 +204,19 @@ public sealed class SongInfoServiceTests : IDisposable
         Assert.Empty(net.Gemini);
     }
 
+    [Theory]
+    [InlineData("Flower In A Hurricane (feat. Tame Impala, SZA) [From GTAVI: Original Score]", "Flower In A Hurricane")]
+    [InlineData("Here Comes The Sun - Remastered 2019", "Here Comes The Sun")]
+    [InlineData("Song - Live at Wembley", "Song")]
+    [InlineData("Plain Song", null)]
+    [InlineData("Up - Down", null)]
+    public void GeniusIsSearchedWithTheBareTitleFirst(string title, string? bare)
+    {
+        var list = SongInfoService.SearchTitles(title);
+        if (bare is null) Assert.Equal([title], list);
+        else Assert.Equal([bare, title], list);
+    }
+
     [Fact]
     public void TheBestHitIsTheSongByThatArtist()
     {
