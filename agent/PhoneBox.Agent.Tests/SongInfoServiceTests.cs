@@ -27,6 +27,9 @@ public sealed class SongInfoServiceTests : IDisposable
         public List<JsonObject> Gemini { get; } = [];
         public string? GeniusAuth { get; private set; }
         public HttpStatusCode GeminiCode { get; set; } = HttpStatusCode.OK;
+        /// <summary>Models that answer 503 UNAVAILABLE; every model asked, in order.</summary>
+        public HashSet<string> BusyModels { get; } = [];
+        public List<string> Models { get; } = [];
         public int Google { get; private set; }
         public string GeminiDescription { get; set; } = "«Midnight Circuit» es el sencillo principal.\n\nEl narrador maneja de noche.";
 
@@ -55,8 +58,16 @@ public sealed class SongInfoServiceTests : IDisposable
                 var q = System.Web.HttpUtility.ParseQueryString(uri.Query)["q"]!;
                 return Json(new object[] { new object[] { new object[] { "ES " + q, q } }, null!, "en" });
             }
+            if (uri.Host.Contains("generativelanguage"))
+            {
+                var model = uri.AbsolutePath.Split('/').Last().Split(':')[0];
+                lock (Models) Models.Add(model);
+                if (BusyModels.Contains(model))
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("""{"error":{"code":503,"status":"UNAVAILABLE"}}""") };
+            }
             if (uri.Host.Contains("generativelanguage") && GeminiCode != HttpStatusCode.OK)
-                return new HttpResponseMessage(GeminiCode) { Content = new StringContent("""{"error":{"code":503,"status":"UNAVAILABLE"}}""") };
+                return new HttpResponseMessage(GeminiCode) { Content = new StringContent(GeminiCode == HttpStatusCode.TooManyRequests
+                    ? """{"error":{"code":429,"status":"RESOURCE_EXHAUSTED"}}""" : """{"error":{"code":503,"status":"UNAVAILABLE"}}""") };
             if (uri.Host.Contains("generativelanguage"))
             {
                 var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
@@ -375,6 +386,44 @@ public sealed class SongInfoServiceTests : IDisposable
         Assert.Equal("ok", b.Status);
         Assert.Equal("genius", b.Source);
         Assert.True(net.Google > 0, $"google not asked; {b.TranslatedBy} {b.Text} {string.Join(",", b.Reasons?.Select(r => r.Source + ":" + r.Code) ?? [])}");
+    }
+
+    [Fact]
+    public async Task AnOverloadedModelHandsTheSongToTheBackupModel()
+    {
+        var net = new Net { BusyModels = { LyricsTranslator.DefaultGeminiModel } };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, net);
+        var a = await tr.TranslateAsync(["Hold the current", "Don't let go"], "es", new TranslatorAccess(GeminiKey: "gemini-key"), CancellationToken.None);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("gemini", a.Source);
+        Assert.Equal([LyricsTranslator.DefaultGeminiModel, LyricsTranslator.DefaultGeminiBackupModel], net.Models);
+        Assert.Equal(0, net.Google);
+    }
+
+    [Fact]
+    public async Task TheBackupModelWritesTheDescriptionToo()
+    {
+        var net = new Net { Description = "?", BusyModels = { LyricsTranslator.DefaultGeminiModel } };
+        var (info, _, _) = Make(Config(lyricsWidget: false), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("gemini", a.Source);
+        Assert.Equal([LyricsTranslator.DefaultGeminiModel, LyricsTranslator.DefaultGeminiBackupModel], net.Models);
+    }
+
+    [Theory]
+    [InlineData("off", HttpStatusCode.ServiceUnavailable, 1)]
+    [InlineData(null, HttpStatusCode.TooManyRequests, 1)]
+    [InlineData(LyricsTranslator.DefaultGeminiModel, HttpStatusCode.ServiceUnavailable, 1)]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, 2)]
+    public async Task TheBackupModelIsAskedOnlyWhenTheFirstIsOverloaded(string? backup, HttpStatusCode code, int asked)
+    {
+        var net = new Net { GeminiCode = code };
+        using var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, net);
+        var a = await tr.TranslateAsync(["Hold the current", "Don't let go"], "es",
+            new TranslatorAccess(GeminiKey: "gemini-key", GeminiBackupModel: backup), CancellationToken.None);
+        Assert.Equal(asked, net.Models.Count);
+        Assert.NotEqual("gemini", a.Source);
     }
 
     [Fact]
