@@ -641,6 +641,9 @@
     ['f5', 'Ten keyboard shortcuts that save an hour a week', 'Tech news', 240],
     ['f6', 'Inside the factory that still makes film cameras', 'Hackaday', 420],
   ].map(([id, title, source, min]) => ({ id, title, source, published: now() - min * 60_000, openable: true }));
+  // fork: About the song's made-up descriptions (Genius's for the first song, Gemini's for the second)
+  const DEMO_SONGINFO = ["“Midnight Circuit” es el sencillo principal de *Low Tide Lights*, el segundo álbum de estudio de Neon Harbor. La banda la estrenó en vivo durante su gira de 2024 antes de publicarla oficialmente, y se convirtió rápidamente en una de las favoritas del público.\n\nEn la canción, el narrador recorre la ciudad de noche después de una ruptura, y usa la imagen de un circuito eléctrico que no se apaga para hablar de los pensamientos que no lo dejan dormir. El estribillo, “hold the current, don't let go”, funciona a la vez como una súplica a la otra persona y como una promesa a sí mismo.\n\nEn una entrevista con la revista Paste, el cantante contó que escribió la letra en una sola noche, manejando por la costa con el sintetizador de la maqueta sonando en loop. La producción, a cargo de la propia banda junto a Mara Quist, mezcla sintetizadores analógicos de los ochenta con una batería en vivo grabada en una sola toma.\n\nLa canción alcanzó el puesto 14 en la lista Alternative Airplay de Billboard y su videoclip, filmado en una autopista vacía de Los Ángeles, superó los diez millones de reproducciones en su primer mes.",
+    '“Paper Lanterns” es una canción de Neon Harbor incluida en *Low Tide Lights*. Es uno de los momentos más tranquilos del disco: una balada sobre una guitarra limpia y capas de sintetizadores suaves.\n\nLa letra habla de dejar ir a alguien de a poco, comparando los recuerdos con farolillos de papel que se sueltan al cielo.'];
   // made-up words for the made-up first song, one line every few seconds (the Synced lyrics widget)
   const DEMO_LYRICS = [[0, ''], [8, 'Wires hum beneath the city glow'], [14, 'Every signal finds the way back home'], [21, 'Midnight circuit, keep me running'],
     [28, 'Static lights are slowly coming'], [36, ''], [44, 'Tracing streets in amber and in blue'], [51, 'Every window flickers into view'],
@@ -1524,6 +1527,16 @@
       return json({ status: 'notfound', title, artist });
     }
     // fork: the made-up song "translated" (Google is not asked): every line but the "Ooh" ones gets a Spanish-looking line
+    // fork: About the song: a made-up Genius description (in Spanish) for the first song, one "Gemini wrote" for the
+    // second, none for the third (Genius and Gemini are not asked)
+    if (path === '/api/songinfo') {
+      const w = panelWidget(await config(), q.get('widget'), 'songinfo');
+      if (!w || w.options?.lookup === false) return json({ status: 'off' });
+      const [title, artist] = TRACKS[player.track];
+      if (player.track === 0) return json({ status: 'ok', title, artist, source: 'genius', translatedBy: 'gemini', text: DEMO_SONGINFO[0] });
+      if (player.track === 1) return json({ status: 'ok', title, artist, source: 'gemini', text: DEMO_SONGINFO[1] });
+      return json({ status: 'none', title, artist, source: 'genius' });
+    }
     if (path === '/api/lyrics/translation') {
       const w = panelWidget(await config(), q.get('widget'), 'lyrics');
       if (!['only', 'both'].includes(w?.options?.translate)) return json({ status: 'off' });

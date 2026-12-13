@@ -3944,3 +3944,29 @@ body.wear-fade .card { border-color: color-mix(in srgb, var(--line) calc(100% - 
 .w-gamebar .gb-b.flash { border-color: rgba(45, 212, 191, .6); background: rgba(45, 212, 191, .12); }
 .w-gamebar .gb-b.flash > span:last-child { color: #5eead4; }
 .w-gamebar .empty[hidden], .w-gamebar [hidden] { display: none !important; }
+
+/* fork: About the song (widgets/songinfo.js): the description scrolls by itself; the credit names its sources */
+.w-songinfo { padding: 9px 12px 6px; display: flex; flex-direction: column; gap: 2px; }
+.si-head { display: flex; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.si-head .w-title { color: rgb(var(--ambient)); flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-credit { flex: 0 0 auto; font-size: 9px; letter-spacing: .1em; color: var(--dim); white-space: nowrap; }
+.si-song { font-size: clamp(10px, min(5cqh, 3.6cqw), 12px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-song[hidden], .si-bar[hidden] { display: none; }
+.si-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; margin-top: 2px; padding-right: 8px;
+  -webkit-mask-image: linear-gradient(transparent, #000 10%, #000 86%, transparent); mask-image: linear-gradient(transparent, #000 10%, #000 86%, transparent); }
+.si-list::-webkit-scrollbar { display: none; }
+.w-songinfo:not(.si-ok) .si-list { display: none; }
+.si-body { padding: .6em 0 1.4em; }
+.si-body p { margin: 0 0 .8em; font-size: clamp(11px, min(6.2cqh, 4.6cqw), 17px); line-height: 1.5; color: var(--text); font-weight: 450; overflow-wrap: anywhere; }
+.si-body p:last-child { margin-bottom: 0; }
+.si-bar { position: absolute; right: 5px; top: 40px; bottom: 12px; width: 2px; border-radius: 2px; background: rgba(255, 255, 255, .06); }
+.si-bar i { position: absolute; left: 0; right: 0; border-radius: 2px; background: rgba(var(--ambient), .7); }
+.w-songinfo:not(.si-ok) .si-note { margin: auto; }
+[dir="rtl"] .si-list { padding-right: 0; padding-left: 8px; }
+[dir="rtl"] .si-bar { right: auto; left: 5px; }
+/* small widgets: the credit under the title, a thinner frame */
+@container (max-width: 260px) { .si-head { flex-wrap: wrap; } .si-head .w-title { flex-basis: 100%; letter-spacing: .04em; font-size: 10px; } }
+@container (max-height: 150px) { .w-songinfo { padding: 6px 9px 4px; } .si-bar { bottom: 6px; } .si-body { padding: .3em 0 .8em; } }
+/* fork: with the streaming service's logo in the corner, the player's name above the title goes (a player without a logo keeps it) */
+.w-media.has-service .m-app :is(.m-app-name, .m-source-icon) { display: none; }
+.w-media.has-service .m-app:not(:has(.m-players:not([hidden]))) { display: none; }

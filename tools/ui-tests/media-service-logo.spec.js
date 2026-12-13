@@ -53,3 +53,11 @@ test('SVGL logos come first, Simple Icons fill in for the rest', async ({ page }
   });
   expect(out).toEqual([true, false]);
 });
+test('with the logo the player name above the title goes; without it the name stays', async ({ page }) => {
+  await showMedia(page);
+  await expect(page.locator('.w-media .m-service svg')).toHaveCount(1);
+  await expect(page.locator('.w-media .m-app-name')).toBeHidden();
+  await showMedia(page, { serviceLogo: false });
+  await expect(page.locator('.w-media .m-app-name')).toBeVisible();
+  await expect(page.locator('.w-media .m-app-name')).toHaveText(/spotify/i);
+});

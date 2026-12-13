@@ -290,7 +290,7 @@ W.lyrics = {
     let destroyed = false, lastPos = -1, seekSeenAt = null, jumped = false, frozenFill = false, posLostAt = 0, coverTimer = 0, songNow = '', songAlbum = '', songDur = 0;
     let track = '', result = null, lines = [], rows = [], shown = -2, loading = false, retryAt = 0, timedShown = null, requestGen = 0;
     // fork: the translations by original line (only lines whose translation says something new), and the answer's status
-    let tr = null, trStatus = '', trRetryAt = 0, trGen = 0, trFails = 0;
+    let tr = null, trStatus = '', trRetryAt = 0, trGen = 0, trFails = 0, trSlow = false;
     const trOf = (text) => (trMode && tr && text ? tr[text.trim()] || null : null);
     // one lyric line: as it is, its translation in its place, or the original with the translation below
     const lineEl = (cls, text, empty) => {
@@ -371,7 +371,7 @@ W.lyrics = {
         rows = lines.map((l) => lineEl('ly-line' + (l.text ? '' : ' gap'), l.text, icon('music')));
         list.replaceChildren(...rows);
         // a first failure is retried in a few seconds without a word (the backup translator can take a moment the first time)
-        say(trMode && trStatus === 'loading' && !tr ? t('w.lyrics.translating') : trMode && trStatus === 'error' && trFails > 1 ? t('w.lyrics.trError') : '');
+        say(trMode && trStatus === 'loading' && trSlow && !tr ? t('w.lyrics.translating') : trMode && trStatus === 'error' && trFails > 1 ? t('w.lyrics.trError') : '');
         follow(true);
         return;
       }
@@ -570,14 +570,17 @@ W.lyrics = {
     const fetchTranslation = async (key) => {
       const gen = ++trGen;
       trStatus = 'loading';
-      if (timedShown) say(t('w.lyrics.translating'));
+      // fork: "Translating…" only when it takes a while (a song already in the language answers at once)
+      trSlow = false;
+      setTimeout(() => { if (gen === trGen && trStatus === 'loading') { trSlow = true; if (timedShown) say(t('w.lyrics.translating')); } }, 1000);
       let answer;
       try { answer = await api(`/lyrics/translation?${wq}`, 'GET', 30_000); }
       catch (_) { answer = { status: 'error' }; }
       if (gen !== trGen || key !== track) return;
       trStatus = answer && typeof answer === 'object' ? String(answer.status || 'error') : 'error';
       tr = trStatus === 'ok' && answer.lines && typeof answer.lines === 'object' ? answer.lines : null;
-      showCredit(trStatus === 'ok' || trStatus === 'same' ? answer.source : null);
+      // fork: a translator is credited only when it translated something (a song already in the language is not)
+      showCredit(trStatus === 'ok' ? answer.source : null);
       // retried after 10 s, then 30 s, then every minute
       if (trStatus === 'error') { trFails++; trRetryAt = Date.now() + ([10_000, 30_000][trFails - 1] || 60_000); } else trFails = 0;
       paint();
