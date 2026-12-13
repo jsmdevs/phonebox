@@ -26,6 +26,7 @@ internal static class SettingsSecrets
         ("tuya", "accessSecret"),
         ("hue", "key"),
         ("translation", "geminiKey"), // fork patch
+        ("genius", "token"), // fork patch
     ];
 
     /// <summary>A same-origin fetch by the settings page, as browsers mark it. The phone's proxy and scripts send no such headers.</summary>
@@ -65,6 +66,8 @@ internal static class SettingsSecrets
             discord.ClientSecret = Or(discord.ClientSecret, oldDiscord.ClientSecret);
         if (proposed.Translation is { } translation && stored.Translation is { } oldTranslation)
             translation.GeminiKey = Or(translation.GeminiKey, oldTranslation.GeminiKey); // fork patch
+        if (proposed.Genius is { } genius && stored.Genius is { } oldGenius)
+            genius.Token = Or(genius.Token, oldGenius.Token); // fork patch
         if (proposed.Steam is { } steam && stored.Steam is { } oldSteam)
             steam.ApiKey = Or(steam.ApiKey, oldSteam.ApiKey);
         if (proposed.Tuya is { } tuya && stored.Tuya is { } oldTuya)

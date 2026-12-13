@@ -206,7 +206,7 @@ public static class Lan
         // stays local; this is the paired phone operation that needs the allow-list entry.
         || path == "/api/conversation/process"
         // the Synced lyrics widget: the playing track's lyrics (LRCLIB is asked only for a widget with its lookup on)
-        || path == "/api/lyrics" || path == "/api/lyrics/translation" /* fork: its translation */ || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
+        || path == "/api/lyrics" || path == "/api/lyrics/translation" /* fork: its translation */ || path == "/api/songinfo" /* fork: About the song */ || path == "/api/wallpaper" || path == "/api/font" || path == "/api/llamaswap"
         // the Pet widget's characters: a character's frame list and its PNG frames (read-only, <config dir>/pets); the
         // list of characters (/api/pets itself) stays local
         || (path.StartsWithSegments("/api/pets") && path != "/api/pets" && path != "/api/pets/")

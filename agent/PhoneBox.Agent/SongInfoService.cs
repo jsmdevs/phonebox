@@ -1,0 +1,330 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace PhoneBox.Agent;
+
+/// <summary>
+/// Fork patch: what the About the song widget shows. <paramref name="Status"/>: ok (<paramref name="Text"/>), none (Genius
+/// has no description and Gemini none to give, or nothing is set up to ask), idle (nothing playing), off (the asking
+/// widget's lookup is off) or error. <paramref name="Source"/>: genius or gemini (who wrote it); <paramref name="TranslatedBy"/>:
+/// gemini, google or mymemory, null when it was not translated. <paramref name="Setup"/>: no Genius token (and no Gemini key).
+/// </summary>
+public sealed record SongInfoResult(string Status, string? Title = null, string? Artist = null, string? Text = null,
+    string? Source = null, string? TranslatedBy = null, bool Setup = false);
+
+/// <summary>Genius's answer for one song: its page and its description (null when Genius has none: "?" or empty).</summary>
+public sealed record GeniusSong(long Id, string Title, string Artist, string? Url, string? Description);
+
+/// <summary>
+/// Fork patch: the About the song widget. The agent finds the song playing on the computer on Genius (api.genius.com,
+/// with the user's own Client Access Token from Settings › Genius; it never goes to the phone) and reads its description
+/// (description.plain). Genius shows "?" for a song without one: then, with "When Genius has no description, ask Gemini"
+/// on, Gemini writes one. The description is translated in the same Gemini request as the song's lyrics when a Synced
+/// lyrics widget on the same phone still needs them translated into the same language, so a song costs one request; else
+/// in a request of its own (Google or MyMemory when Gemini is not set up or refuses). Answers are kept in memory and on
+/// disk (<see cref="CacheDir"/>), so a song is described once. Only for an About the song widget on an enabled page.
+/// </summary>
+public sealed class SongInfoService : IDisposable
+{
+    public const string Host = "https://api.genius.com";
+    internal const int MemorySongs = 100, DiskFiles = 500;
+    internal const long FirstBackoffMs = 60_000, MaxBackoffMs = 30 * 60_000;
+
+    private readonly ConfigStore _config;
+    private readonly LyricsService _lyrics;
+    private readonly LyricsTranslator _translator;
+    private readonly ILogger<SongInfoService> _log;
+    private readonly HttpClient _http;
+    private readonly Func<long> _clock;
+    private readonly string? _cacheDir;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, (SongInfoResult Result, long Until)> _memory = [];
+    private readonly Dictionary<string, Task<SongInfoResult>> _pending = [];
+    private readonly Dictionary<string, (GeniusSong? Song, long Until)> _genius = [];
+    private int _failures;
+    private long _quietUntil;
+
+    public static string CacheDir => Path.Combine(AppPaths.LocalDir, "song-info");
+
+    public SongInfoService(ConfigStore config, LyricsService lyrics, LyricsTranslator translator, ILogger<SongInfoService> log,
+        HttpMessageHandler? handler = null, Func<long>? clock = null, string? cacheDir = null)
+    {
+        _config = config;
+        _lyrics = lyrics;
+        _translator = translator;
+        _log = log;
+        _clock = clock ?? (() => Environment.TickCount64);
+        _cacheDir = cacheDir ?? (handler is null ? CacheDir : null);
+        _http = new HttpClient(handler ?? new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.All,
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(10),
+            MaxResponseContentBufferSize = 4 * 1024 * 1024,
+        };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version}");
+    }
+
+    /// <summary>The widget's language: the lyrics translator's language tags; Spanish when unset.</summary>
+    public static string TargetOf(WidgetConfig? w) => LyricsTranslator.NormalizeTarget(w?.Str("translateTo"));
+
+    /// <summary>For the About the song widget the phone names ("pageId/widgetId"): the playing song's description.</summary>
+    public async Task<SongInfoResult> ForAsync(MediaSnapshot? media, string? deviceId, string? widget, CancellationToken ct)
+    {
+        var w = PanelWidgets.Find(_config.Get(), deviceId, widget, "songinfo");
+        if (w is null || w.Bool("lookup") == false) return new SongInfoResult("off");
+        if (media is null || string.IsNullOrWhiteSpace(media.Title)) return new SongInfoResult("idle");
+        var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
+        if (title.Length == 0) return new SongInfoResult("idle");
+        var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, ct);
+        return result with { Title = title, Artist = artist };
+    }
+
+    /// <summary>
+    /// Called by the Synced lyrics translation before it translates: when this phone also shows an About the song widget
+    /// in the same language, the song's description and its lyrics go to Gemini together, and the lyrics translation then
+    /// finds its answer kept. Never throws: the lyrics are translated on their own if this fails.
+    /// </summary>
+    public async Task PrepareForLyricsAsync(MediaSnapshot? media, string? deviceId, string lyricsTarget, CancellationToken ct)
+    {
+        try
+        {
+            if (media is null || string.IsNullOrWhiteSpace(media.Title)) return;
+            var cfg = _config.Get();
+            var w = PanelWidgets.OnPagesFor(cfg, deviceId, "songinfo").FirstOrDefault(x => x.Bool("lookup") != false && TargetOf(x) == lyricsTarget);
+            if (w is null) return;
+            var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
+            if (title.Length == 0) return;
+            await Bundle(media, title, artist, deviceId, lyricsTarget, w.Bool("aiFallback") != false, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogInformation("song description: {Msg}", ex.Message);
+        }
+    }
+
+    // one answer per song, language and fallback choice, however many widgets or endpoints ask at once
+    private async Task<SongInfoResult> Bundle(MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, CancellationToken ct)
+    {
+        var key = string.Join('\n', artist, title, target, ai).ToLowerInvariant();
+        Task<SongInfoResult> task;
+        lock (_gate)
+        {
+            var now = _clock();
+            if (_memory.TryGetValue(key, out var hit) && hit.Until > now) return hit.Result;
+            if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
+            {
+                running = Task.Run(() => Load(key, media, title, artist, deviceId, target, ai));
+                _pending[key] = running;
+                _ = running.ContinueWith(done =>
+                {
+                    lock (_gate)
+                        if (_pending.TryGetValue(key, out var listed) && listed == done) _pending.Remove(key);
+                }, TaskScheduler.Default);
+            }
+            task = running;
+        }
+        return await task.WaitAsync(ct);
+    }
+
+    private async Task<SongInfoResult> Load(string key, MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai)
+    {
+        var cfg = _config.Get();
+        var token = cfg.Genius?.Token?.Trim();
+        var tc = cfg.Translation;
+        var hasGemini = !string.IsNullOrWhiteSpace(tc?.GeminiKey);
+        if (string.IsNullOrEmpty(token) && !(ai && hasGemini)) return Remember(key, new SongInfoResult("none", Setup: true), 60_000);
+        long quiet;
+        lock (_gate) quiet = Math.Max(0, _quietUntil - _clock());
+        if (quiet > 0) return Remember(key, new SongInfoResult("error"), quiet);
+        try
+        {
+            GeniusSong? song = null;
+            if (!string.IsNullOrEmpty(token)) song = await Genius(title, artist, token);
+            var text = song?.Description;
+            if (text is null && !(ai && hasGemini)) return Remember(key, new SongInfoResult("none", Source: "genius"), 6 * 3600_000L);
+            var diskKey = DiskKey(target, text ?? "ai\n" + artist + "\n" + title);
+            if (ReadDisk(diskKey) is { } saved) return Remember(key, saved, 24 * 3600_000L);
+
+            // the lyrics go along when a Synced lyrics widget on this phone translates into the same language
+            var lines = new List<string>();
+            var access = new TranslatorAccess(null, tc?.GeminiKey, tc?.GeminiModel);
+            var lw = PanelWidgets.KeyedFor(cfg, deviceId, "lyrics")
+                .FirstOrDefault(x => x.W.Bool("lookup") == true && LyricsTranslator.ModeOf(x.W) is not null && LyricsTranslator.TargetOf(x.W) == target);
+            if (lw.W is not null)
+            {
+                var found = await _lyrics.ForAsync(media, deviceId, lw.Key, CancellationToken.None);
+                if (found.Status == "ok") lines = LyricsTranslator.LinesOf(found);
+                access = new TranslatorAccess(lw.W.Str("translateEmail")?.Trim(), tc?.GeminiKey, tc?.GeminiModel, lw.W.Str("translateStyle"));
+            }
+            var ask = new DescriptionAsk(text, song?.Title ?? title, song?.Artist ?? artist, string.IsNullOrWhiteSpace(media.Album) ? null : media.Album.Trim());
+            var desc = await _translator.DescribeAsync(lines, target, access, ask, CancellationToken.None);
+            lock (_gate) _failures = 0;
+            if (desc.Status == "none") return Remember(key, new SongInfoResult("none", Source: "gemini"), 6 * 3600_000L);
+            if (desc.Status != "ok") return Fail(key, "the description could not be translated or written");
+            var result = new SongInfoResult("ok", Text: desc.Text, Source: text is null ? "gemini" : "genius", TranslatedBy: text is null ? null : desc.TranslatedBy);
+            // a Genius description translated by a backup is asked again (of Gemini) after an hour
+            if (text is null || desc.TranslatedBy is null or "gemini" || !hasGemini) WriteDisk(diskKey, result);
+            return Remember(key, result, desc.TranslatedBy is "google" or "mymemory" && hasGemini ? 3600_000L : 24 * 3600_000L);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException or KeyNotFoundException)
+        {
+            // no song names in the log: only why it failed
+            return Fail(key, $"{ex.Message} ({ex.GetBaseException().Message})");
+        }
+    }
+
+    private SongInfoResult Fail(string key, string why)
+    {
+        _log.LogWarning("song description failed: {Msg}", why);
+        long keep;
+        lock (_gate)
+        {
+            _failures = Math.Min(_failures + 1, 16);
+            keep = Math.Min(FirstBackoffMs << (_failures - 1), MaxBackoffMs);
+            _quietUntil = Math.Max(_quietUntil, _clock() + keep);
+        }
+        return Remember(key, new SongInfoResult("error"), keep);
+    }
+
+    /// <summary>The song on Genius: a search by title and artist, the best hit, then the song's own page for its description.</summary>
+    internal async Task<GeniusSong?> Genius(string title, string artist, string token)
+    {
+        var key = (artist + "\n" + title).ToLowerInvariant();
+        lock (_gate)
+            if (_genius.TryGetValue(key, out var hit) && hit.Until > _clock()) return hit.Song;
+        using var search = new HttpRequestMessage(HttpMethod.Get, $"{Host}/search?q={Uri.EscapeDataString((title + " " + artist).Trim())}");
+        search.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var res = await _http.SendAsync(search);
+        if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Genius answered {(int)res.StatusCode}");
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        var id = BestHit(doc.RootElement, title, artist);
+        GeniusSong? song = null;
+        if (id is { } songId)
+        {
+            using var page = new HttpRequestMessage(HttpMethod.Get, $"{Host}/songs/{songId}?text_format=plain");
+            page.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var res2 = await _http.SendAsync(page);
+            if (!res2.IsSuccessStatusCode) throw new HttpRequestException($"Genius answered {(int)res2.StatusCode}");
+            using var doc2 = JsonDocument.Parse(await res2.Content.ReadAsStringAsync());
+            song = ParseSong(doc2.RootElement);
+        }
+        lock (_gate)
+        {
+            if (_genius.Count >= MemorySongs) _genius.Clear();
+            _genius[key] = (song, _clock() + (song is null ? 30 * 60_000L : 6 * 3600_000L));
+        }
+        return song;
+    }
+
+    /// <summary>The id of the search hit that is this song: a song whose artist matches, the title matching best.</summary>
+    internal static long? BestHit(JsonElement root, string title, string artist)
+    {
+        if (!root.TryGetProperty("response", out var r) || !r.TryGetProperty("hits", out var hits) || hits.ValueKind != JsonValueKind.Array) return null;
+        var wantT = Fold(title);
+        var wantA = Fold(artist);
+        long? best = null;
+        var bestScore = 0;
+        foreach (var h in hits.EnumerateArray())
+        {
+            if (h.TryGetProperty("type", out var type) && type.GetString() != "song") continue;
+            if (!h.TryGetProperty("result", out var s) || !s.TryGetProperty("id", out var idEl) || !idEl.TryGetInt64(out var id)) continue;
+            var t = Fold(s.TryGetProperty("title", out var te) ? te.GetString() : null);
+            var a = Fold(s.TryGetProperty("artist_names", out var an) ? an.GetString()
+                : s.TryGetProperty("primary_artist", out var pa) && pa.TryGetProperty("name", out var pn) ? pn.GetString() : null);
+            var artistOk = wantA.Length == 0 || a.Contains(wantA) || (a.Length > 0 && wantA.Contains(a));
+            if (!artistOk) continue;
+            // the same title with its brackets too ("(Remix)", "(Live)") beats one that only matches without them
+            var exact = FoldAll(s.TryGetProperty("title", out var raw) ? raw.GetString() : null) == FoldAll(title);
+            var score = exact ? 4 : t == wantT ? 3 : t.StartsWith(wantT) || wantT.StartsWith(t) ? 2 : t.Contains(wantT) || wantT.Contains(t) ? 1 : 0;
+            if (score > bestScore) { best = id; bestScore = score; }
+        }
+        return best;
+    }
+
+    /// <summary>The song from GET /songs/{id}?text_format=plain; "?" or an empty description counts as none.</summary>
+    internal static GeniusSong? ParseSong(JsonElement root)
+    {
+        if (!root.TryGetProperty("response", out var r) || !r.TryGetProperty("song", out var s) || s.ValueKind != JsonValueKind.Object) return null;
+        var plain = s.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.Object && d.TryGetProperty("plain", out var p) && p.ValueKind == JsonValueKind.String
+            ? p.GetString()?.Trim() : null;
+        if (plain is null || plain.Trim('?', ' ', '.', '\n').Length == 0) plain = null;
+        var artist = s.TryGetProperty("artist_names", out var an) && an.ValueKind == JsonValueKind.String ? an.GetString()
+            : s.TryGetProperty("primary_artist", out var pa) && pa.TryGetProperty("name", out var pn) ? pn.GetString() : null;
+        return new GeniusSong(s.TryGetProperty("id", out var id) && id.TryGetInt64(out var n) ? n : 0,
+            s.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "", artist ?? "",
+            s.TryGetProperty("url", out var u) ? u.GetString() : null, plain);
+    }
+
+    // lower case, no accents, letters and digits only; "(feat. X)" and such dropped
+    private static string Fold(string? s) => FoldAll(System.Text.RegularExpressions.Regex.Replace(s ?? "", @"\s*[\(\[][^\)\]]*[\)\]]", ""));
+
+    private static string FoldAll(string? text)
+    {
+        text ??= "";
+        var sb = new StringBuilder();
+        foreach (var c in text.Normalize(NormalizationForm.FormD))
+            if (char.IsLetterOrDigit(c)) sb.Append(char.ToLowerInvariant(c));
+        return sb.ToString();
+    }
+
+    private SongInfoResult Remember(string key, SongInfoResult result, long keep)
+    {
+        lock (_gate)
+        {
+            var now = _clock();
+            foreach (var gone in _memory.Where(kv => kv.Value.Until <= now).Select(kv => kv.Key).ToList()) _memory.Remove(gone);
+            if (_memory.Count >= MemorySongs && !_memory.ContainsKey(key))
+                foreach (var old in _memory.OrderBy(kv => kv.Value.Until).Take(_memory.Count - MemorySongs + 1).Select(kv => kv.Key).ToList())
+                    _memory.Remove(old);
+            _memory[key] = (result, now + keep);
+        }
+        return result;
+    }
+
+    private static string DiskKey(string target, string source) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(target.ToLowerInvariant() + "\n" + source)))[..32].ToLowerInvariant();
+
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+
+    private SongInfoResult? ReadDisk(string key)
+    {
+        if (_cacheDir is null) return null;
+        try
+        {
+            var file = Path.Combine(_cacheDir, key + ".json");
+            if (!File.Exists(file)) return null;
+            return JsonSerializer.Deserialize<SongInfoResult>(File.ReadAllText(file), JsonOpts) is { Status: "ok" } saved ? saved : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private void WriteDisk(string key, SongInfoResult result)
+    {
+        if (_cacheDir is null) return;
+        try
+        {
+            Directory.CreateDirectory(_cacheDir);
+            var tmp = Path.Combine(_cacheDir, key + ".tmp");
+            File.WriteAllText(tmp, JsonSerializer.Serialize(result with { Title = null, Artist = null }, JsonOpts));
+            File.Move(tmp, Path.Combine(_cacheDir, key + ".json"), overwrite: true);
+            var files = new DirectoryInfo(_cacheDir).GetFiles("*.json");
+            if (files.Length > DiskFiles)
+                foreach (var old in files.OrderBy(f => f.LastWriteTimeUtc).Take(files.Length - DiskFiles)) old.Delete();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogInformation("song description: could not keep it on disk ({Msg})", ex.Message);
+        }
+    }
+
+    public void Dispose() => _http.Dispose();
+}
