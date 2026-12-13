@@ -346,7 +346,7 @@ W.media = {
     // fork: the logo of the streaming service playing (Spotify, TIDAL, …) in the top corner; none for other players
     const serviceLogo = h('div', 'm-service');
     serviceLogo.setAttribute('aria-hidden', 'true');
-    box.append(serviceLogo);
+    q('.m-top').append(serviceLogo); // in the cover's row: its top and right edges line up with the cover and the bar
     let serviceSvg = '';
     const showService = (m) => {
       const svg = o.serviceLogo === false || !m ? '' : serviceLogoSvg(m);
