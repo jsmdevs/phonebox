@@ -56,9 +56,11 @@ public sealed partial class SongInfoService : IDisposable
     private readonly Dictionary<string, (SongInfoResult Result, long Until)> _memory = [];
     private readonly Dictionary<string, Task<SongInfoResult>> _pending = [];
     private readonly Dictionary<string, (GeniusSong? Song, long Until)> _genius = [];
-    private int _failures;
-    private IReadOnlyList<SongReason>? _lastReasons;
-    private long _quietUntil;
+    // fork: each service rests on its own: Genius here after its own failures (Gemini, Google and MyMemory rest in the
+    // translator), so one service down never stops the others being asked for the next song
+    private int _geniusFailures;
+    private long _geniusQuietUntil;
+    private int _failures; // description failures in a row (any song): how long the failed song waits before it is asked again
 
     public static string CacheDir => Path.Combine(AppPaths.LocalDir, "song-info");
 
@@ -158,10 +160,6 @@ public sealed partial class SongInfoService : IDisposable
         var tc = cfg.Translation;
         var hasGemini = !string.IsNullOrWhiteSpace(tc?.GeminiKey);
         if (string.IsNullOrEmpty(token) && !(ai && hasGemini)) return Remember(key, new SongInfoResult("none", Setup: true), 60_000);
-        long quiet;
-        IReadOnlyList<SongReason>? lastReasons;
-        lock (_gate) { quiet = Math.Max(0, _quietUntil - _clock()); lastReasons = _lastReasons; }
-        if (quiet > 0) return Remember(key, new SongInfoResult("error") { Reasons = lastReasons, RetryInSec = Sec(quiet) }, quiet);
         // fork: why each service gave nothing, for the widget to say (no song names, keys or tokens)
         var reasons = new List<SongReason>();
         try
@@ -169,10 +167,29 @@ public sealed partial class SongInfoService : IDisposable
             GeniusSong? song = null;
             if (!string.IsNullOrEmpty(token))
             {
-                try { song = await Genius(title, artist, token); }
+                long geniusQuiet;
+                lock (_gate) geniusQuiet = Math.Max(0, _geniusQuietUntil - _clock());
+                if (geniusQuiet > 0)
+                {
+                    // Genius failed a moment ago: this song waits for it (its answer decides what to show)
+                    reasons.Add(new("genius", "resting"));
+                    return Remember(key, new SongInfoResult("error") { Reasons = reasons, RetryInSec = Sec(geniusQuiet) }, geniusQuiet);
+                }
+                try
+                {
+                    song = await Genius(title, artist, token);
+                    lock (_gate) _geniusFailures = 0;
+                }
                 catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
                 {
                     reasons.Add(SongReason.Of("genius", ex));
+                    long rest;
+                    lock (_gate)
+                    {
+                        _geniusFailures = Math.Min(_geniusFailures + 1, 16);
+                        rest = Math.Min(FirstBackoffMs << (_geniusFailures - 1), MaxBackoffMs);
+                        _geniusQuietUntil = Math.Max(_geniusQuietUntil, _clock() + rest);
+                    }
                     return Fail(key, $"Genius: {ex.Message} ({ex.GetBaseException().Message})", reasons);
                 }
                 if (song is null) reasons.Add(new("genius", "notfound"));
@@ -223,7 +240,7 @@ public sealed partial class SongInfoService : IDisposable
             }
             if (desc.Status == "none") return Remember(key, new SongInfoResult("none", Source: "gemini") { Reasons = reasons }, 6 * 3600_000L);
             if (desc.Status != "ok") return Fail(key, "the description could not be translated or written", reasons);
-            lock (_gate) { _failures = 0; _lastReasons = null; }
+            lock (_gate) _failures = 0;
             var result = new SongInfoResult("ok", Text: desc.Text, Source: text is null ? "gemini" : "genius", TranslatedBy: text is null ? null : desc.TranslatedBy);
             if (shortFallback)
             {
@@ -244,18 +261,21 @@ public sealed partial class SongInfoService : IDisposable
 
     private static int Sec(long ms) => (int)Math.Max(1, (ms + 999) / 1000);
 
+    /// <summary>
+    /// This song could not be described: it alone waits (1, 2, 4… minutes after failures in a row, at most 30) before it
+    /// is asked again; another song is asked at once. Each service's own rest (Genius here, Gemini, Google and MyMemory in
+    /// the translator) keeps a failing service from being asked meanwhile.
+    /// </summary>
     private SongInfoResult Fail(string key, string why, IReadOnlyList<SongReason>? reasons = null)
     {
         _log.LogWarning("song description failed: {Msg}", why);
         long keep;
         lock (_gate)
         {
-            _failures = Math.Min(_failures + 1, 16);
+            _failures = Math.Min(_failures + 1, 6);
             keep = Math.Min(FirstBackoffMs << (_failures - 1), MaxBackoffMs);
-            _quietUntil = Math.Max(_quietUntil, _clock() + keep);
-            _lastReasons = reasons is { Count: > 0 } ? [.. reasons] : null;
         }
-        return Remember(key, new SongInfoResult("error") { Reasons = _lastReasons, RetryInSec = Sec(keep) }, keep);
+        return Remember(key, new SongInfoResult("error") { Reasons = reasons is { Count: > 0 } ? [.. reasons] : null, RetryInSec = Sec(keep) }, keep);
     }
 
     /// <summary>The song on Genius: a search by title and artist, the best hit, then the song's own page for its description.</summary>
