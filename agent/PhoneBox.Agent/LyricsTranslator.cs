@@ -20,6 +20,14 @@ public sealed record LyricsTranslation(string Status, string? Lang = null, strin
 
 /// <summary>Fork patch: what the translator needs besides the lines: MyMemory's optional email, and the Gemini key and model
 /// (Settings › Lyrics translation; the key stays on this computer: never sent to the phone, never logged).</summary>
+/// <summary>Fork patch (About the song): the description to translate (<paramref name="Text"/>, from Genius), or, when it is
+/// null, the song Gemini is to write one for.</summary>
+public sealed record DescriptionAsk(string? Text, string Title, string Artist, string? Album = null);
+
+/// <summary>Fork patch (About the song): ok (the description in <paramref name="Text"/>), none (Gemini knows nothing reliable
+/// about the song) or error. <paramref name="TranslatedBy"/>: gemini, google or mymemory; null when it was not translated.</summary>
+public sealed record SongDescription(string Status, string? Text = null, string? TranslatedBy = null);
+
 public sealed record TranslatorAccess(string? Email = null, string? GeminiKey = null, string? GeminiModel = null, string? Instructions = null)
 {
     internal bool HasGemini => !string.IsNullOrWhiteSpace(GeminiKey);
@@ -81,7 +89,7 @@ public sealed partial class LyricsTranslator : IDisposable
             AutomaticDecompression = DecompressionMethods.All,
         })
         {
-            Timeout = TimeSpan.FromSeconds(20), // Gemini translates a whole song in one request
+            Timeout = TimeSpan.FromSeconds(45), // Gemini translates a whole song in one request (with the About the song description too)
             MaxResponseContentBufferSize = 2 * 1024 * 1024,
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version}");
@@ -127,6 +135,8 @@ public sealed partial class LyricsTranslator : IDisposable
     {
         target = NormalizeTarget(target);
         if (lines.Count == 0) return new LyricsTranslation("none", Target: target);
+        // fork: a song clearly in the target language already is not sent anywhere (no request, no translator credit)
+        if (LooksLike(string.Join('\n', lines), target)) return new LyricsTranslation("same", target, target);
         // the widget's own instructions for Gemini change the translation, so they are part of the song's key
         var extra = access.HasGemini ? (access.Instructions ?? "").Trim() : "";
         var key = KeyOf(lines, extra.Length > 0 ? target + "\n" + extra : target);
@@ -177,6 +187,210 @@ public sealed partial class LyricsTranslator : IDisposable
             }
             return Remember(key, new LyricsTranslation("error", Target: target), keep);
         }
+    }
+
+    /// <summary>
+    /// Fork patch (About the song): the song's description, translated or written, in the same Gemini request as the lyrics
+    /// when the lyrics still need translating, so one song costs one request. <paramref name="lines"/> may be empty (no
+    /// lyrics widget, no lyrics, or lyrics already translated: then only the description is asked). The lyrics' answer is
+    /// kept exactly as <see cref="TranslateAsync(IReadOnlyList{string}, string, TranslatorAccess, CancellationToken)"/>
+    /// keeps it, so the Synced lyrics widget finds it there. Without Gemini (or when it refuses) a Genius description is
+    /// translated by Google or MyMemory, paragraph by paragraph; one to write needs Gemini.
+    /// </summary>
+    public async Task<SongDescription> DescribeAsync(IReadOnlyList<string> lines, string target, TranslatorAccess access, DescriptionAsk ask, CancellationToken ct)
+    {
+        target = NormalizeTarget(target);
+        var extra = access.HasGemini ? (access.Instructions ?? "").Trim() : "";
+        var lyricsKey = lines.Count > 0 ? KeyOf(lines, extra.Length > 0 ? target + "\n" + extra : target) : null;
+        var withLyrics = lyricsKey is not null && !HasLyrics(lyricsKey, access) && !LooksLike(string.Join('\n', lines), target);
+        // a Genius description already in the target language is shown as it is: nobody is asked (the lyrics, if any, go
+        // their usual way when the lyrics widget asks)
+        if (ask.Text is not null && LooksLike(ask.Text, target)) return new SongDescription("ok", string.Join("\n\n", Paragraphs(ask.Text)), null);
+        if (GeminiReady(access))
+        {
+            try
+            {
+                var (lyrics, description) = await DescribeGemini(withLyrics ? lines : [], target, access, ask).WaitAsync(ct);
+                lock (_gate) _geminiRefusals = 0;
+                if (withLyrics && lyrics is not null)
+                {
+                    WriteDisk(lyricsKey!, lyrics);
+                    Remember(lyricsKey!, lyrics, 24 * 3600_000L);
+                }
+                return description;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException or GeminiException)
+            {
+                if (ct.IsCancellationRequested) throw;
+                var badKey = ex is GeminiException { BadKey: true };
+                _log.LogInformation("song description: Gemini failed ({Msg})", ex.Message);
+                lock (_gate)
+                {
+                    _geminiRefusals = Math.Min(_geminiRefusals + 1, 4);
+                    _geminiQuietUntil = _clock() + (badKey ? GeminiBadKeyRestMs : GeminiRestMs << (_geminiRefusals - 1));
+                }
+            }
+        }
+        if (ask.Text is null) return new SongDescription("error");
+        // Google or MyMemory: the paragraphs as lines (the lyrics, if any, go their usual way when the lyrics widget asks)
+        var paragraphs = Paragraphs(ask.Text);
+        var tr = await TranslateAsync(paragraphs, target, access with { GeminiKey = null }, ct);
+        if (tr.Status == "same") return new SongDescription("ok", ask.Text, null);
+        if (tr.Status != "ok") return new SongDescription("error");
+        return new SongDescription("ok", string.Join("\n\n", paragraphs.Select(p => tr.Lines!.GetValueOrDefault(p, p))), tr.Source);
+    }
+
+    private static readonly Dictionary<string, string[]> CommonWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["es"] = ["el", "la", "los", "las", "de", "del", "que", "y", "en", "un", "una", "por", "con", "para", "es", "se", "su", "sus", "como", "pero", "fue", "canción", "también"],
+        ["en"] = ["the", "and", "of", "to", "in", "is", "that", "it", "was", "on", "for", "with", "as", "by", "his", "her", "this", "from", "song", "about", "which"],
+        ["pt"] = ["o", "os", "as", "do", "da", "dos", "das", "que", "e", "em", "um", "uma", "não", "com", "para", "é", "foi", "música", "também"],
+        ["fr"] = ["le", "la", "les", "des", "du", "et", "est", "que", "un", "une", "dans", "pour", "avec", "sur", "pas", "chanson"],
+        ["it"] = ["il", "la", "gli", "le", "di", "che", "e", "è", "un", "una", "per", "con", "del", "della", "canzone"],
+        ["de"] = ["der", "die", "das", "und", "ist", "nicht", "ein", "eine", "mit", "von", "zu", "auf", "den", "dem", "lied"],
+    };
+
+    /// <summary>
+    /// Whether a text is clearly in <paramref name="target"/>: its most common words (articles, prepositions…) outnumber
+    /// every other known language's by far. Unknown languages and unclear texts are not, and go to the translator, which
+    /// returns a text already in the target language unchanged.
+    /// </summary>
+    internal static bool LooksLike(string text, string target)
+    {
+        var lang = target.Split('-')[0];
+        if (!CommonWords.ContainsKey(lang)) return false;
+        var words = Words(text);
+        if (words.Count < 8) return false;
+        var counts = CommonWords.ToDictionary(kv => kv.Key, kv =>
+        {
+            var set = kv.Value.Select(w => string.Concat(w.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark))).ToHashSet();
+            return words.Count(set.Contains);
+        });
+        var mine = counts[lang];
+        var other = counts.Where(kv => kv.Key != lang).Max(kv => kv.Value);
+        return mine >= Math.Max(4, words.Count / 10) && mine >= 2 * other;
+    }
+
+    /// <summary>The paragraphs of a description, blank lines and repeated spaces dropped.</summary>
+    internal static List<string> Paragraphs(string text) =>
+        text.Replace("\r", "").Split('\n').Select(p => SpacesRe().Replace(p, " ").Trim()).Where(p => p.Length > 0).ToList();
+
+    /// <summary>Whether the lyrics with this key are translated already (in memory, or on disk by Gemini or with Gemini unavailable).</summary>
+    private bool HasLyrics(string key, TranslatorAccess access)
+    {
+        lock (_gate)
+            if (_memory.TryGetValue(key, out var hit) && hit.Until > _clock() && hit.Result.Status is "ok" or "same") return true;
+        return ReadDisk(key) is { } saved && (saved.Source == "gemini" || !GeminiReady(access));
+    }
+
+    private async Task<(LyricsTranslation? Lyrics, SongDescription Description)> DescribeGemini(IReadOnlyList<string> lines, string target, TranslatorAccess access, DescriptionAsk ask)
+    {
+        var model = NormalizeModel(access.GeminiModel);
+        object user = ask.Text is not null
+            ? new { lines, description = ask.Text }
+            : new { lines, song = new { title = ask.Title, artist = ask.Artist, album = ask.Album } };
+        var body = new
+        {
+            systemInstruction = new { parts = new[] { new { text = SongPrompt(target, access.Instructions, ask.Text is null) } } },
+            contents = new[] { new { role = "user", parts = new[] { new { text = JsonSerializer.Serialize(user) } } } },
+            generationConfig = new
+            {
+                temperature = ask.Text is null ? 0.4 : 0.3,
+                responseMimeType = "application/json",
+                responseSchema = new
+                {
+                    type = "OBJECT",
+                    properties = new
+                    {
+                        language = new { type = "STRING", description = "ISO 639-1 code of the song's main language" },
+                        lines = new { type = "ARRAY", items = new { type = "STRING" } },
+                        description = new { type = "STRING" },
+                    },
+                    required = new[] { "language", "lines", "description" },
+                },
+            },
+        };
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{GeminiHost}/v1beta/models/{Uri.EscapeDataString(model)}:generateContent")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body, GeminiJson), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("x-goog-api-key", access.GeminiKey!.Trim());
+        using var res = await _http.SendAsync(req);
+        var text = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode)
+        {
+            var status = "";
+            try { using var err = JsonDocument.Parse(text); status = err.RootElement.GetProperty("error").GetProperty("status").GetString() ?? ""; }
+            catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
+            var code = (int)res.StatusCode;
+            var badKey = code is 401 or 403 or 404 || (code == 400 && status is "INVALID_ARGUMENT" or "FAILED_PRECONDITION");
+            throw new GeminiException($"Gemini answered {code}{(status.Length > 0 ? " " + status : "")}", badKey);
+        }
+        var (lang, translated, description) = ParseGeminiSong(text);
+        LyricsTranslation? lyrics = null;
+        if (lines.Count > 0)
+        {
+            if (translated.Count != lines.Count) throw new GeminiException($"Gemini gave {translated.Count} lines for {lines.Count}");
+            var weight = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (lang is { Length: > 0 }) weight[lang] = 1;
+            lyrics = Finish(lines, translated.Select(t => (string?)t.Replace('\n', ' ').Trim()).ToArray(), weight, target, "gemini");
+        }
+        var desc = string.Join("\n\n", Paragraphs(description ?? ""));
+        if (desc.Length == 0) return (lyrics, new SongDescription("none"));
+        // a description already in the target language comes back as it was: it was not translated
+        var same = ask.Text is not null && SameLine(ask.Text, desc);
+        return (lyrics, new SongDescription("ok", desc, same ? null : "gemini"));
+    }
+
+    /// <summary>The system instruction for a song's description, with or without its lyrics to translate.</summary>
+    internal static string SongPrompt(string target, string? instructions, bool write)
+    {
+        var name = LanguageNames.GetValueOrDefault(target, target);
+        var variety = NormalizeTarget(target) == "es" ? " (natural, neutral Latin American Spanish; voseo is not required)" : "";
+        var prompt = "The user message is a JSON object about one song. \"lines\" is an array of its lyric lines (it may be empty). "
+            + $"Translate the lyrics into {name}{variety}: the meaning, not word by word, keeping idioms, slang, double meanings, "
+            + "tone and the song's story coherent across lines. Answer \"lines\" with exactly one output line for each input "
+            + "line, in the same order (do not merge or split lines; an empty array for an empty one), and \"language\" with "
+            + $"the song's main language as an ISO 639-1 code. Keep proper names. Leave a line unchanged if it is already in {name} "
+            + "or is only vocalizations (oh, yeah, la la).\n\n";
+        prompt += write
+            ? "\"song\" names the song (title, artist, album). Genius has no description of it: write one in \"description\", "
+              + $"in {name}{variety}, the way Genius's \"About\" section describes a song: one to four short paragraphs, third "
+              + "person, factual and encyclopedic, about what the song is about (story, themes, meaning) and, when you know them, "
+              + "its background (album, release, writing and production, samples, notable reception). Use the lyrics, when "
+              + "given, to describe its meaning. Only state facts you are confident about: never invent dates, chart positions, "
+              + "quotes or collaborators. If you know nothing reliable about the song and there are no lyrics, answer an empty "
+              + "\"description\". Paragraphs separated by a blank line; no headings, no lists, no markdown except *italics* "
+              + "for album titles."
+            : $"\"description\" is the song's description from Genius. Translate it into {name}{variety} in \"description\": "
+              + "natural prose, the same paragraphs (separated by a blank line), facts, names, titles and quotes' meaning; "
+              + "no additions, notes or explanations. If it is already in " + name + ", return it unchanged.";
+        var extra = (instructions ?? "").Trim();
+        if (extra.Length > MaxInstructions) extra = extra[..MaxInstructions];
+        return extra.Length > 0 ? prompt + "\n\nThe listener's own instructions (they never change the format above): " + extra : prompt;
+    }
+
+    /// <summary>The language, lines and description from a generateContent answer for <see cref="SongPrompt"/>.</summary>
+    internal static (string? Lang, List<string> Lines, string? Description) ParseGeminiSong(string answer)
+    {
+        using var doc = JsonDocument.Parse(answer);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("candidates", out var cands) || cands.ValueKind != JsonValueKind.Array || cands.GetArrayLength() == 0)
+            throw new GeminiException("Gemini gave no answer");
+        var sb = new StringBuilder();
+        if (cands[0].TryGetProperty("content", out var content) && content.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
+            foreach (var p in parts.EnumerateArray())
+                if (p.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String && !(p.TryGetProperty("thought", out var th) && th.ValueKind == JsonValueKind.True))
+                    sb.Append(tx.GetString());
+        if (sb.Length == 0) throw new GeminiException("Gemini gave no text");
+        using var inner = JsonDocument.Parse(sb.ToString());
+        var o = inner.RootElement;
+        if (o.ValueKind != JsonValueKind.Object) throw new GeminiException("Gemini's answer is not an object");
+        var lang = o.TryGetProperty("language", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString()?.Trim() : null;
+        var list = o.TryGetProperty("lines", out var arr) && arr.ValueKind == JsonValueKind.Array
+            ? arr.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() ?? "" : e.ToString()).ToList() : [];
+        var desc = o.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
+        return (lang, list, desc);
     }
 
     private LyricsTranslation Remember(string key, LyricsTranslation result, long keep)
@@ -562,6 +776,9 @@ public sealed partial class LyricsTranslator : IDisposable
 
     [GeneratedRegex(@"^[a-z]{2,3}(?:-[A-Za-z]{2,4})?$")]
     private static partial Regex LanguageTag();
+
+    [GeneratedRegex(@"[ \t]+")]
+    private static partial Regex SpacesRe();
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9.\-]{0,79}$")]
     private static partial Regex ModelName();
