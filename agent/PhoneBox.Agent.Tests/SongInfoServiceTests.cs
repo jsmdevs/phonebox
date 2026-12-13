@@ -63,25 +63,128 @@ public sealed class SongInfoServiceTests : IDisposable
         private static HttpResponseMessage Json(object o) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(o), Encoding.UTF8, "application/json") };
     }
 
-    private ConfigStore Config(bool lyricsWidget = true, string genius = "genius-token", string gemini = "gemini-key", bool ai = true)
+    private ConfigStore Config(bool lyricsWidget = true, string genius = "genius-token", string gemini = "gemini-key", bool ai = true, int minChars = 0)
     {
         var path = Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".json");
         var lyrics = lyricsWidget ? """,{"id":"l","type":"lyrics","x":0,"y":0,"w":6,"h":4,"options":{"lookup":true,"translate":"only","translateTo":"es"}}""" : "";
         var aiOn = ai ? "true" : "false";
         File.WriteAllText(path, $$$"""
             {"translation":{"geminiKey":"{{{gemini}}}"},"genius":{"token":"{{{genius}}}"},
-             "pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"s","type":"songinfo","x":6,"y":0,"w":6,"h":4,"options":{"translateTo":"es","aiFallback":{{{aiOn}}}}}{{{lyrics}}}]}]}
+             "pages":[{"id":"p","title":"P","enabled":true,"widgets":[{"id":"s","type":"songinfo","x":6,"y":0,"w":6,"h":4,"options":{"translateTo":"es","aiFallback":{{{aiOn}}},"minGeniusChars":{{{minChars}}}}}{{{lyrics}}}]}]}
             """);
         return new ConfigStore(path);
     }
 
     private static MediaSnapshot Track() => new("Spotify", "Midnight Circuit", "Neon Harbor", "", true, 1000, 200_000, 0, true);
 
-    private static (SongInfoService Info, LyricsTranslator Tr, LyricsService Lyrics) Make(ConfigStore cfg, Net net)
+    private static (SongInfoService Info, LyricsTranslator Tr, LyricsService Lyrics) Make(ConfigStore cfg, Net net, string? cacheDir = null)
     {
         var lyrics = new LyricsService(cfg, NullLogger<LyricsService>.Instance, net);
         var tr = new LyricsTranslator(NullLogger<LyricsTranslator>.Instance, net);
-        return (new SongInfoService(cfg, lyrics, tr, NullLogger<SongInfoService>.Instance, net), tr, lyrics);
+        return (new SongInfoService(cfg, lyrics, tr, NullLogger<SongInfoService>.Instance, net, cacheDir: cacheDir), tr, lyrics);
+    }
+
+    private static string UserText(JsonObject req) => req["contents"]![0]!["parts"]![0]!["text"]!.GetValue<string>();
+
+    [Fact]
+    public async Task AGeniusDescriptionShorterThanTheMinimumIsWrittenByGeminiFromIt()
+    {
+        var net = new Net { LyricsFound = false };
+        var (info, _, _) = Make(Config(lyricsWidget: false, minChars: 250), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("gemini", a.Source);
+        var user = UserText(net.Gemini.Single());
+        Assert.Contains("genius_note", user);
+        Assert.Contains("lead single", user);
+        Assert.DoesNotContain("\"description\"", user);
+    }
+
+    [Fact]
+    public async Task AGeniusDescriptionAtTheMinimumIsShown()
+    {
+        var net = new Net { LyricsFound = false };
+        var (info, _, _) = Make(Config(lyricsWidget: false, minChars: Desc.Length), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("genius", a.Source);
+        Assert.DoesNotContain("genius_note", UserText(net.Gemini.Single()));
+    }
+
+    [Fact]
+    public async Task AShortGeniusDescriptionIsStillShownWhenGeminiKnowsNothing()
+    {
+        var net = new Net { LyricsFound = false, GeminiDescription = "", Description = "«Midnight Circuit» es el primer sencillo de la banda y habla de manejar de noche." };
+        var (info, _, _) = Make(Config(lyricsWidget: false, minChars: 250), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("genius", a.Source);
+        Assert.StartsWith("«Midnight Circuit» es el primer", a.Text);
+    }
+
+    public static TheoryData<Exception, string, int?> Failures() => new()
+    {
+        { new HttpRequestException("Gemini answered 503 UNAVAILABLE"), "overloaded", 503 },
+        { new HttpRequestException("x", null, HttpStatusCode.InternalServerError), "overloaded", 500 },
+        { new HttpRequestException("Gemini answered 429 RESOURCE_EXHAUSTED"), "quota", 429 },
+        { new HttpRequestException("MyMemory's daily quota is used up"), "quota", null },
+        { new HttpRequestException("Genius answered 401"), "badkey", 401 },
+        { new LyricsTranslator.GeminiException("Gemini answered 400 INVALID_ARGUMENT", badKey: true), "badkey", 400 },
+        { new HttpRequestException("Genius answered 404"), "refused", 404 },
+        { new HttpRequestException("No such host", new System.Net.Sockets.SocketException(11001)), "network", null },
+        { new TaskCanceledException("timeout"), "network", null },
+        { new JsonException("bad"), "refused", null },
+    };
+
+    [Theory]
+    [MemberData(nameof(Failures))]
+    public void AFailureNamesItsReason(Exception ex, string code, int? status)
+    {
+        var r = SongReason.Of("gemini", ex);
+        Assert.Equal("gemini", r.Source);
+        Assert.Equal(code, r.Code);
+        Assert.Equal(status, r.Status);
+    }
+
+    [Fact]
+    public async Task NothingFoundSaysWhyForEachService()
+    {
+        var net = new Net { Description = "?", GeminiDescription = "", LyricsFound = false };
+        var (info, _, _) = Make(Config(lyricsWidget: false), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("none", a.Status);
+        Assert.Equal(["genius:nodesc", "gemini:unknown"], a.Reasons!.Select(r => r.Source + ":" + r.Code));
+    }
+
+    [Fact]
+    public async Task AShortGeniusDescriptionGeminiCouldNotCompleteIsFlaggedAndNotKept()
+    {
+        var net = new Net { LyricsFound = false, GeminiDescription = "", Description = "«Midnight Circuit» es el primer sencillo de la banda y habla de manejar de noche." };
+        var dir = Path.Combine(_dir, "cache2");
+        var (info, _, _) = Make(Config(lyricsWidget: false, minChars: 250), net, dir);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.True(a.ShortFallback);
+        Assert.Equal(["genius:short", "gemini:unknown"], a.Reasons!.Select(r => r.Source + ":" + r.Code));
+        Assert.Empty(info.Saved());
+    }
+
+    [Fact]
+    public async Task SavedDescriptionsAreListedWithTheSongAndForgotten()
+    {
+        var net = new Net { LyricsFound = false };
+        var dir = Path.Combine(_dir, "cache");
+        var (info, _, _) = Make(Config(lyricsWidget: false), net, dir);
+        await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        var saved = Assert.Single(info.Saved());
+        Assert.Equal("Midnight Circuit", saved.Title);
+        Assert.Equal("Neon Harbor", saved.Artist);
+        Assert.Equal(0, info.Forget(title: "Another Song", artist: "Neon Harbor"));
+        Assert.Equal(0, info.Forget(key: "../x"));
+        Assert.Equal(1, info.Forget(title: "Midnight Circuit", artist: "Neon Harbor"));
+        Assert.Empty(info.Saved());
+        // looked up again
+        await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal(2, net.Gemini.Count);
+        Assert.Equal(1, info.Forget());
     }
 
     [Fact]

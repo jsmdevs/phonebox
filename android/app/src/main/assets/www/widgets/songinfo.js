@@ -18,6 +18,34 @@ export function creditOf(a) {
   return parts.join(' · ');
 }
 
+const REASON_SOURCES = { ...NAMES, translator: null };
+
+/** One reason line: "Gemini: saturado (error 503)" (the agent names the service and why; never a key or a song). */
+export function reasonText(r) {
+  if (!r || typeof r !== 'object') return '';
+  const src = NAMES[r.source] || t('w.songinfo.r.translator');
+  const code = String(r.code || 'refused');
+  const key = r.source === 'genius' && code === 'badkey' ? 'w.songinfo.r.badtoken' : `w.songinfo.r.${code}`;
+  let why = t(key, { status: r.status ?? '' });
+  if (why === key) why = t('w.songinfo.r.refused', { status: r.status ?? '' });
+  if (!r.status) why = why.replace(/\s*\([^)]*\)\s*$/, '');
+  return `${src}: ${why}`;
+}
+
+/** "Reintenta en 2 min" for a wait in seconds. */
+export function retryText(sec) {
+  const n = Number(sec);
+  if (!(n > 0)) return '';
+  return t('w.songinfo.retry', { time: n < 60 ? `${Math.ceil(n)} s` : `${Math.ceil(n / 60)} min` });
+}
+
+/** The note under a short Genius description Gemini could not complete: why, without the length. */
+export function fallbackNote(reasons) {
+  const g = (Array.isArray(reasons) ? reasons : []).filter((r) => r?.source === 'gemini').pop();
+  if (!g || g.code === 'unknown') return t('w.songinfo.fallback.unknown');
+  return t('w.songinfo.fallback.failed', { reason: reasonText(g).replace(/^Gemini:\s*/, '') });
+}
+
 /** The description's paragraphs as elements; "*Album*" in italics, everything else as text. */
 function paragraphs(text) {
   return String(text || '').split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean).map((p) => {
@@ -41,9 +69,10 @@ W.songinfo = {
     const list = h('div', 'si-list', body);
     const bar = h('div', 'si-bar', h('i'));
     const note = h('div', 'ly-note si-note');
+    const why = h('div', 'si-reasons');
     const showSong = o.showSong !== false;
     song.hidden = true;
-    box.append(head, song, list, bar, note);
+    box.append(head, song, list, bar, note, why);
     const speed = SPEEDS[o.scrollSpeed] || SPEEDS.normal;
     const loop = o.loop !== false;
     let track = '', gen = 0, retryAt = 0, status = '';
@@ -51,6 +80,13 @@ W.songinfo = {
     // at the end and after a touch; it runs only while the widget is on screen
     let y = 0, last = 0, holdUntil = 0, phase = 'down', frame = 0, visible = true;
     const say = (text) => { note.textContent = text || ''; note.hidden = !text; };
+    // fork: why it found nothing, one small line per service, and when it asks again
+    const explain = (a) => {
+      const lines = (Array.isArray(a?.reasons) ? a.reasons : []).map(reasonText).filter(Boolean);
+      if (a?.status === 'error' && a.retryInSec) lines.push(retryText(a.retryInSec));
+      why.replaceChildren(...[...new Set(lines)].map((l) => h('div', '', l)));
+      why.hidden = !lines.length;
+    };
     const lineHeight = () => parseFloat(getComputedStyle(body.firstElementChild || body).lineHeight) || 20;
     const paintBar = () => {
       const max = list.scrollHeight - list.clientHeight;
@@ -97,6 +133,7 @@ W.songinfo = {
     const show = (a) => {
       status = a?.status || 'error';
       box.classList.toggle('si-ok', status === 'ok');
+      explain(status === 'none' || status === 'error' ? a : null);
       if (status !== 'ok') {
         stop(); body.replaceChildren(); credit.textContent = ''; bar.hidden = true;
         if (status === 'loading') song.hidden = !showSong || !song.textContent;
@@ -107,10 +144,11 @@ W.songinfo = {
       say('');
       credit.textContent = creditOf(a);
       body.replaceChildren(...paragraphs(a.text));
+      if (a.shortFallback) body.append(h('p', 'si-fallback-note', fallbackNote(a.reasons)));
       restart();
       run();
     };
-    const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist].join('\n') : '');
+    const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist, !!m.service].join('\n') : '');
     const load = async (key) => {
       const mine = ++gen;
       if (o.lookup === false) { show({ status: 'off' }); return; }
@@ -122,7 +160,7 @@ W.songinfo = {
       if (mine !== gen || key !== track) return; // another song since
       if (!a || typeof a !== 'object') a = { status: 'error' };
       if (a.status === 'ok' && (a.title || a.artist)) song.textContent = [a.title, a.artist].filter(Boolean).join(' · ');
-      if (a.status === 'error') retryAt = Date.now() + 30_000;
+      if (a.status === 'error') retryAt = Date.now() + Math.max(30, Number(a.retryInSec) || 0) * 1000;
       show(a);
     };
     show({ status: o.lookup === false ? 'off' : 'idle' });

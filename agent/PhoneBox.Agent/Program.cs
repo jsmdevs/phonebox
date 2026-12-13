@@ -1548,6 +1548,22 @@ app.MapGet("/api/songinfo", async (string? widget, HttpRequest req, MediaMonitor
     if (shown?.App == "Internet Radio") shown = null;
     return Results.Json(await songInfo.ForAsync(shown, req.Headers["X-PhoneBox-Device"].ToString(), widget, ct));
 });
+// Fork: Settings › Saved lyrics and descriptions (this computer only, not over the LAN): what is kept on disk, and
+// forgetting it so a song is looked up again.
+app.MapGet("/api/musiccache", (LyricsTranslator translator, SongInfoService songInfo) =>
+    Results.Json(new { lyrics = translator.SavedCount(), descriptions = songInfo.Saved() }));
+app.MapDelete("/api/musiccache/lyrics", (LyricsTranslator translator) => Results.Json(new { removed = translator.ForgetAll() }));
+app.MapDelete("/api/musiccache/songinfo", (SongInfoService songInfo) => Results.Json(new { removed = songInfo.Forget() }));
+app.MapDelete("/api/musiccache/songinfo/{key}", (string key, SongInfoService songInfo) => Results.Json(new { removed = songInfo.Forget(key) }));
+// the description of the song playing now (by its name), so it is looked up again right away
+app.MapPost("/api/musiccache/songinfo/playing", (MediaMonitor media, ControlDeck deck, SongInfoService songInfo) =>
+{
+    var shown = deck.EffectiveMedia(media.Snapshot());
+    if (shown is null || string.IsNullOrWhiteSpace(shown.Title) || shown.App == "Internet Radio") return Results.Json(new { removed = 0, playing = false });
+    var (title, artist) = LyricsService.CleanQuery(shown.Title, shown.Artist);
+    var removed = songInfo.Forget(title: SongInfoService.SearchTitles(title).FirstOrDefault() ?? title, artist: artist);
+    return Results.Json(new { removed, playing = true, title, artist });
+});
 
 // Battery levels of wireless devices (headphones, mice, keyboards…), for the Device batteries widget.
 app.MapGet("/api/batteries", (BatteryMonitor b) => Results.Json(new { devices = b.Snapshot() }));
