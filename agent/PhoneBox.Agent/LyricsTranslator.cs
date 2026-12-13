@@ -22,7 +22,11 @@ public sealed record LyricsTranslation(string Status, string? Lang = null, strin
 /// (Settings › Lyrics translation; the key stays on this computer: never sent to the phone, never logged).</summary>
 /// <summary>Fork patch (About the song): the description to translate (<paramref name="Text"/>, from Genius), or, when it is
 /// null, the song Gemini is to write one for.</summary>
-public sealed record DescriptionAsk(string? Text, string Title, string Artist, string? Album = null);
+public sealed record DescriptionAsk(string? Text, string Title, string Artist, string? Album = null)
+{
+    /// <summary>The song's lyrics as context for writing a description (not translated, not returned).</summary>
+    public IReadOnlyList<string>? Lyrics { get; init; }
+}
 
 /// <summary>Fork patch (About the song): ok (the description in <paramref name="Text"/>), none (Gemini knows nothing reliable
 /// about the song) or error. <paramref name="TranslatedBy"/>: gemini, google or mymemory; null when it was not translated.</summary>
@@ -210,7 +214,9 @@ public sealed partial class LyricsTranslator : IDisposable
         {
             try
             {
-                var (lyrics, description) = await DescribeGemini(withLyrics ? lines : [], target, access, ask).WaitAsync(ct);
+                // a description to write gets the lyrics as context even when they need no translating
+                var asked = ask.Text is null && !withLyrics && lines.Count > 0 && ask.Lyrics is null ? ask with { Lyrics = lines } : ask;
+                var (lyrics, description) = await DescribeGemini(withLyrics ? lines : [], target, access, asked).WaitAsync(ct);
                 lock (_gate) _geminiRefusals = 0;
                 if (withLyrics && lyrics is not null)
                 {
@@ -288,7 +294,9 @@ public sealed partial class LyricsTranslator : IDisposable
         var model = NormalizeModel(access.GeminiModel);
         object user = ask.Text is not null
             ? new { lines, description = ask.Text }
-            : new { lines, song = new { title = ask.Title, artist = ask.Artist, album = ask.Album } };
+            : ask.Lyrics is { Count: > 0 } context
+                ? new { lines, song = new { title = ask.Title, artist = ask.Artist, album = ask.Album }, lyrics = string.Join('\n', context.Take(200)) }
+                : (object)new { lines, song = new { title = ask.Title, artist = ask.Artist, album = ask.Album } };
         var body = new
         {
             systemInstruction = new { parts = new[] { new { text = SongPrompt(target, access.Instructions, ask.Text is null) } } },
@@ -358,7 +366,7 @@ public sealed partial class LyricsTranslator : IDisposable
               + $"in {name}{variety}, the way Genius's \"About\" section describes a song: one to four short paragraphs, third "
               + "person, factual and encyclopedic, about what the song is about (story, themes, meaning) and, when you know them, "
               + "its background (album, release, writing and production, samples, notable reception). Use the lyrics, when "
-              + "given, to describe its meaning. Only state facts you are confident about: never invent dates, chart positions, "
+              + "given in \"lines\" or in \"lyrics\" (the lyrics as context only: do not translate or return them), to describe its meaning: with lyrics there is always something reliable to say about what the song is about. Only state facts you are confident about: never invent dates, chart positions, "
               + "quotes or collaborators. If you know nothing reliable about the song and there are no lyrics, answer an empty "
               + "\"description\". Paragraphs separated by a blank line; no headings, no lists, no markdown except *italics* "
               + "for album titles."
