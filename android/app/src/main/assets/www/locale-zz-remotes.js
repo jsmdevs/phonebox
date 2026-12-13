@@ -341,6 +341,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
       "Show the description in (one already in this language is not translated)": "Mostrar la descripción en (si ya está en ese idioma no se traduce)",
       "When Genius has no description, ask Gemini to write one": "Si Genius no tiene descripción, pedirle a Gemini que escriba una",
       "Shortest Genius description to show (characters, spaces and line breaks included; a shorter one is written by Gemini instead; 0: any)": "Largo mínimo de la descripción de Genius (caracteres, contando espacios y saltos de línea; si es más corta, la escribe Gemini; 0: cualquiera)",
+      "Extra instructions for Gemini when it writes the description (optional, e.g. 'add a last paragraph with trivia about the song'; not used for Genius's descriptions)": "Instrucciones extra para Gemini cuando escribe la descripción (opcional, por ej. 'agregá un párrafo final con datos curiosos de la canción'; no se usan con las descripciones de Genius)",
       "Scroll speed": "Velocidad del desplazamiento",
       "Very slow": "Muy lenta", "Slow": "Lenta", "Normal": "Normal", "Fast": "Rápida", "Very fast": "Muy rápida",
       "Go back to the top and scroll again on reaching the end": "Al llegar al final, volver arriba y bajar de nuevo",
