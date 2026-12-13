@@ -1141,6 +1141,14 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         </div>
       </div>
 
+      <div class="card" data-area="connections" id="musicCacheCard">
+        <h3 data-i18n="s.mcache.title">Saved lyrics and descriptions</h3>
+        <p class="hint" style="margin:0 0 12px" data-i18n="s.mcache.hint">Translated lyrics and About the song descriptions are kept on this computer, so a song is looked up once. Delete one to have it looked up again the next time the song plays.</p>
+        <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px"><span id="mcLyrics"></span><button class="btn sm" id="mcLyricsClear" data-i18n="s.mcache.clearLyrics">Delete all translated lyrics</button></div>
+        <div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px"><span id="mcDesc"></span><button class="btn sm" id="mcDescClear" data-i18n="s.mcache.clearDesc">Delete all descriptions</button><button class="btn sm" id="mcPlaying" data-i18n="s.mcache.playing">Look up the song playing again</button></div>
+        <div id="mcList" style="max-height:320px;overflow:auto;margin-top:6px"></div>
+      </div>
+
       <div class="card" data-status="slack.enabled" data-area="connections">
         <h3 data-i18n="s.slack.title">Slack</h3>
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="slack.enabled" aria-labelledby="slackEnabledLabel"><span></span></label> <span id="slackEnabledLabel" data-i18n="s.slack.enable">Connect Slack (for the Slack widget)</span></div>
@@ -11624,8 +11632,61 @@ function renderNewBadges() {
   for (const area of areas) document.querySelector(`#idx-toggle-${CSS.escape(area)}`)?.append(h('span', { class: 'new-pill dot', title: t('s.new.badge') }));
   if (!newSeen.slugs.has(FORK_CPU_SENSORS)) $('lhmFork')?.append(newPill('fork'));
 }
+// Fork: Settings › Saved lyrics and descriptions: counts, the saved descriptions one by one, and deleting them.
+async function loadMusicCache() {
+  let r;
+  try { r = await (await fetch('/api/musiccache')).json(); } catch (_) { return; }
+  const descs = Array.isArray(r?.descriptions) ? r.descriptions : [];
+  $('mcLyrics').textContent = t('s.mcache.lyricsCount', { n: r?.lyrics ?? 0 });
+  $('mcDesc').textContent = t('s.mcache.descCount', { n: descs.length });
+  $('mcLyricsClear').disabled = !r?.lyrics;
+  $('mcDescClear').disabled = !descs.length;
+  const list = $('mcList');
+  list.replaceChildren(...descs.map((d) => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line, rgba(127,127,127,.2))';
+    const txt = document.createElement('div');
+    txt.style.cssText = 'flex:1;min-width:0';
+    const name = document.createElement('div');
+    name.textContent = d.title ? [d.title, d.artist].filter(Boolean).join(' — ') : t('s.mcache.unnamed');
+    const sub = document.createElement('div');
+    sub.className = 'hint';
+    sub.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    const by = [d.source === 'gemini' ? 'Gemini' : 'Genius', d.translatedBy && d.translatedBy !== d.source ? ({ gemini: 'Gemini', google: 'Google', mymemory: 'MyMemory' })[d.translatedBy] : null].filter(Boolean).join(' · ');
+    sub.textContent = `${by} — ${d.preview || ''}`;
+    txt.append(name, sub);
+    const del = document.createElement('button');
+    del.className = 'btn sm';
+    del.textContent = t('s.mcache.delete');
+    del.onclick = async () => {
+      del.disabled = true;
+      try { await fetch('/api/musiccache/songinfo/' + encodeURIComponent(d.key), { method: 'DELETE' }); } catch (_) { }
+      loadMusicCache();
+    };
+    row.append(txt, del);
+    return row;
+  }));
+}
+$('mcLyricsClear')?.addEventListener('click', async () => {
+  if (!confirm(t('s.mcache.confirmLyrics'))) return;
+  try { await fetch('/api/musiccache/lyrics', { method: 'DELETE' }); } catch (_) { }
+  loadMusicCache();
+});
+$('mcDescClear')?.addEventListener('click', async () => {
+  if (!confirm(t('s.mcache.confirmDesc'))) return;
+  try { await fetch('/api/musiccache/songinfo', { method: 'DELETE' }); } catch (_) { }
+  loadMusicCache();
+});
+$('mcPlaying')?.addEventListener('click', async () => {
+  let r = null;
+  try { r = await (await fetch('/api/musiccache/songinfo/playing', { method: 'POST' })).json(); } catch (_) { }
+  toast(!r?.playing ? t('s.mcache.nothingPlaying') : r.removed ? t('s.mcache.forgot', { song: [r.title, r.artist].filter(Boolean).join(' — ') }) : t('s.mcache.notSaved'));
+  loadMusicCache();
+});
+if ($('musicCacheCard')) loadMusicCache();
+
 // Fork: a widget option the fork added gets the pill next to its name in the widget inspector until it is changed once.
-const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.scrollSpeed', 'songinfo.loop']);
+const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.minGeniusChars', 'songinfo.scrollSpeed', 'songinfo.loop']);
 const forkOptionId = (w, o) => `fork:w:${w.type}.${o.key}`;
 function forkOptionLabel(w, o, label) {
   if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`)) return label;

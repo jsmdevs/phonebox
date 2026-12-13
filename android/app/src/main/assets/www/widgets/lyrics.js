@@ -306,7 +306,7 @@ W.lyrics = {
       el.append(h('div', 'ly-tr', other));
       return el;
     };
-    const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist, m.album, m.durMs].join('\n') : ''); // the agent only knows the computer's songs
+    const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist, m.album, m.durMs, !!m.service].join('\n') : ''); // the agent only knows the computer's songs
     // the same recording: an album or length that was not known yet is filled in later, one that is known and differs is another recording (live, studio)
     const sameRecording = (m) => {
       const album = m.album || '', dur = Number(m.durMs) || 0;

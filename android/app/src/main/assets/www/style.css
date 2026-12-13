@@ -4291,6 +4291,10 @@ body.wear-fade .card { border-color: color-mix(in srgb, var(--line) calc(100% - 
 .si-bar { position: absolute; right: 5px; top: 40px; bottom: 12px; width: 2px; border-radius: 2px; background: rgba(255, 255, 255, .06); }
 .si-bar i { position: absolute; left: 0; right: 0; border-radius: 2px; background: rgba(var(--ambient), .7); }
 .w-songinfo:not(.si-ok) .si-note { margin: auto; }
+/* fork: why nothing was found, under the message; the note under a short Genius description */
+.si-reasons { margin: -1.2em auto auto; text-align: center; font-size: clamp(9px, min(4.4cqh, 3.2cqw), 12px); line-height: 1.45; color: var(--dim); }
+.si-reasons[hidden], .w-songinfo.si-ok .si-reasons { display: none; }
+.si-body p.si-fallback-note { margin-top: 1em; font-size: clamp(9px, min(4.8cqh, 3.6cqw), 13px); font-style: italic; color: var(--dim); font-weight: 400; }
 [dir="rtl"] .si-list { padding-right: 0; padding-left: 8px; }
 [dir="rtl"] .si-bar { right: auto; left: 5px; }
 /* small widgets: the credit under the title, a thinner frame */

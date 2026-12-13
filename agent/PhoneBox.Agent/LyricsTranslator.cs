@@ -26,11 +26,44 @@ public sealed record DescriptionAsk(string? Text, string Title, string Artist, s
 {
     /// <summary>The song's lyrics as context for writing a description (not translated, not returned).</summary>
     public IReadOnlyList<string>? Lyrics { get; init; }
+    /// <summary>Fork: Genius's description when it was too short to show (the widget's minimum length): facts Gemini may use
+    /// when it writes one (only with <see cref="Text"/> null).</summary>
+    public string? GeniusNote { get; init; }
 }
 
 /// <summary>Fork patch (About the song): ok (the description in <paramref name="Text"/>), none (Gemini knows nothing reliable
 /// about the song) or error. <paramref name="TranslatedBy"/>: gemini, google or mymemory; null when it was not translated.</summary>
-public sealed record SongDescription(string Status, string? Text = null, string? TranslatedBy = null);
+public sealed record SongDescription(string Status, string? Text = null, string? TranslatedBy = null)
+{
+    /// <summary>Fork: why each service asked gave nothing (in the order they were asked).</summary>
+    public IReadOnlyList<SongReason>? Reasons { get; init; }
+}
+
+/// <summary>Fork patch (About the song): why a service gave nothing, for the widget to say. Source: genius, gemini, google,
+/// mymemory or translator; Code: notfound, nodesc, short, unknown, overloaded, quota, badkey, network, refused, resting.
+/// Never a key, a token or a song name.</summary>
+public sealed record SongReason(string Source, string Code, int? Status = null, int? RetryInSec = null)
+{
+    private static readonly System.Text.RegularExpressions.Regex StatusInMessage = new(@"\b(?:answered|returned|status)\s+([1-5]\d\d)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The reason a request to <paramref name="source"/> failed with <paramref name="ex"/>.</summary>
+    public static SongReason Of(string source, Exception ex)
+    {
+        var msg = ex.Message ?? "";
+        int? status = ex is HttpRequestException { StatusCode: { } sc } ? (int)sc
+            : StatusInMessage.Match(msg) is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
+        if (ex is LyricsTranslator.GeminiException { BadKey: true } || status is 401 or 403) return new(source, "badkey", status);
+        if (status == 429 || msg.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase)
+            || msg.Contains("quota", StringComparison.OrdinalIgnoreCase)) return new(source, "quota", status);
+        if (status is 500 or 502 or 503 or 504) return new(source, "overloaded", status);
+        if (status is not null) return new(source, "refused", status);
+        if (ex is TaskCanceledException or TimeoutException
+            || ex is HttpRequestException && ex.GetBaseException() is System.Net.Sockets.SocketException or IOException or HttpRequestException)
+            return new(source, "network");
+        return new(source, "refused");
+    }
+}
 
 public sealed record TranslatorAccess(string? Email = null, string? GeminiKey = null, string? GeminiModel = null, string? Instructions = null)
 {
@@ -70,6 +103,10 @@ public sealed partial class LyricsTranslator : IDisposable
     private readonly Func<long> _clock;
     private readonly string? _cacheDir;
     private readonly Lock _gate = new();
+    // fork (About the song): where the reasons of a description's lookup are gathered (flows into the work it starts)
+    private static readonly AsyncLocal<List<SongReason>?> Collect = new();
+    private static void Note(SongReason r) { if (Collect.Value is { } l) lock (l) l.Add(r); }
+    private int RestSec(long until) { lock (_gate) return (int)Math.Max(1, (until - _clock() + 999) / 1000); }
     private readonly Dictionary<string, (LyricsTranslation Result, long Until)> _memory = [];
     private readonly Dictionary<string, Task<LyricsTranslation>> _pending = [];
     private int _failures;
@@ -170,7 +207,11 @@ public sealed partial class LyricsTranslator : IDisposable
         if (ReadDisk(key) is { } saved && (saved.Source == "gemini" || !GeminiReady(access))) return Remember(key, saved, 24 * 3600_000L);
         long quiet;
         lock (_gate) quiet = Math.Max(0, _quietUntil - _clock());
-        if (quiet > 0) return Remember(key, new LyricsTranslation("error", Target: target), quiet);
+        if (quiet > 0)
+        {
+            Note(new("translator", "resting", RetryInSec: (int)Math.Max(1, (quiet + 999) / 1000)));
+            return Remember(key, new LyricsTranslation("error", Target: target), quiet);
+        }
         try
         {
             var result = await Translate(lines, target, access);
@@ -182,6 +223,7 @@ public sealed partial class LyricsTranslator : IDisposable
         {
             // no lyrics in the log: only why it failed
             _log.LogWarning("lyrics translation failed: {Msg} ({Cause})", ex.Message, ex.GetBaseException().Message);
+            Note(SongReason.Of("mymemory", ex));
             long keep;
             lock (_gate)
             {
@@ -203,6 +245,17 @@ public sealed partial class LyricsTranslator : IDisposable
     /// </summary>
     public async Task<SongDescription> DescribeAsync(IReadOnlyList<string> lines, string target, TranslatorAccess access, DescriptionAsk ask, CancellationToken ct)
     {
+        // fork: why each service gave nothing, gathered here and in the translation it starts
+        var reasons = new List<SongReason>();
+        Collect.Value = reasons;
+        var d = await DescribeCore(lines, target, access, ask, ct);
+        List<SongReason> copy;
+        lock (reasons) copy = [.. reasons];
+        return copy.Count == 0 ? d : d with { Reasons = copy };
+    }
+
+    private async Task<SongDescription> DescribeCore(IReadOnlyList<string> lines, string target, TranslatorAccess access, DescriptionAsk ask, CancellationToken ct)
+    {
         target = NormalizeTarget(target);
         var extra = access.HasGemini ? (access.Instructions ?? "").Trim() : "";
         var lyricsKey = lines.Count > 0 ? KeyOf(lines, extra.Length > 0 ? target + "\n" + extra : target) : null;
@@ -210,6 +263,7 @@ public sealed partial class LyricsTranslator : IDisposable
         // a Genius description already in the target language is shown as it is: nobody is asked (the lyrics, if any, go
         // their usual way when the lyrics widget asks)
         if (ask.Text is not null && LooksLike(ask.Text, target)) return new SongDescription("ok", string.Join("\n\n", Paragraphs(ask.Text)), null);
+        if (access.HasGemini && !GeminiReady(access)) Note(new("gemini", "resting", RetryInSec: RestSec(_geminiQuietUntil)));
         if (GeminiReady(access))
         {
             try
@@ -223,6 +277,7 @@ public sealed partial class LyricsTranslator : IDisposable
                     WriteDisk(lyricsKey!, lyrics);
                     Remember(lyricsKey!, lyrics, 24 * 3600_000L);
                 }
+                if (description.Status == "none") Note(new("gemini", "unknown"));
                 return description;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException or GeminiException)
@@ -230,6 +285,7 @@ public sealed partial class LyricsTranslator : IDisposable
                 if (ct.IsCancellationRequested) throw;
                 var badKey = ex is GeminiException { BadKey: true };
                 _log.LogInformation("song description: Gemini failed ({Msg})", ex.Message);
+                Note(SongReason.Of("gemini", ex));
                 lock (_gate)
                 {
                     _geminiRefusals = Math.Min(_geminiRefusals + 1, 4);
@@ -292,11 +348,15 @@ public sealed partial class LyricsTranslator : IDisposable
     private async Task<(LyricsTranslation? Lyrics, SongDescription Description)> DescribeGemini(IReadOnlyList<string> lines, string target, TranslatorAccess access, DescriptionAsk ask)
     {
         var model = NormalizeModel(access.GeminiModel);
-        object user = ask.Text is not null
-            ? new { lines, description = ask.Text }
-            : ask.Lyrics is { Count: > 0 } context
-                ? new { lines, song = new { title = ask.Title, artist = ask.Artist, album = ask.Album }, lyrics = string.Join('\n', context.Take(200)) }
-                : (object)new { lines, song = new { title = ask.Title, artist = ask.Artist, album = ask.Album } };
+        object user;
+        if (ask.Text is not null) user = new { lines, description = ask.Text };
+        else
+        {
+            var u = new Dictionary<string, object?> { ["lines"] = lines, ["song"] = new { title = ask.Title, artist = ask.Artist, album = ask.Album } };
+            if (ask.Lyrics is { Count: > 0 } context) u["lyrics"] = string.Join('\n', context.Take(200));
+            if (!string.IsNullOrWhiteSpace(ask.GeniusNote)) u["genius_note"] = ask.GeniusNote.Trim();
+            user = u;
+        }
         var body = new
         {
             systemInstruction = new { parts = new[] { new { text = SongPrompt(target, access.Instructions, ask.Text is null) } } },
@@ -369,7 +429,8 @@ public sealed partial class LyricsTranslator : IDisposable
               + "given in \"lines\" or in \"lyrics\" (the lyrics as context only: do not translate or return them), to describe its meaning: with lyrics there is always something reliable to say about what the song is about. Only state facts you are confident about: never invent dates, chart positions, "
               + "quotes or collaborators. If you know nothing reliable about the song and there are no lyrics, answer an empty "
               + "\"description\". Paragraphs separated by a blank line; no headings, no lists, no markdown except *italics* "
-              + "for album titles."
+              + "for album titles. When \"genius_note\" is given, it is Genius's own short note about the song (too short to "
+              + "show on its own): use its facts, and add what you reliably know."
             : $"\"description\" is the song's description from Genius. Translate it into {name}{variety} in \"description\": "
               + "natural prose, the same paragraphs (separated by a blank line), facts, names, titles and quotes' meaning; "
               + "no additions, notes or explanations. If it is already in " + name + ", return it unchanged.";
@@ -428,6 +489,7 @@ public sealed partial class LyricsTranslator : IDisposable
     /// </summary>
     private async Task<LyricsTranslation> Translate(IReadOnlyList<string> lines, string target, TranslatorAccess access)
     {
+        if (access.HasGemini && !GeminiReady(access)) Note(new("gemini", "resting", RetryInSec: RestSec(_geminiQuietUntil)));
         if (GeminiReady(access))
         {
             try
@@ -441,6 +503,7 @@ public sealed partial class LyricsTranslator : IDisposable
                 var badKey = ex is GeminiException { BadKey: true };
                 // the message names the HTTP status and Google's error status only: never the key or the lyrics
                 _log.LogInformation("lyrics translation: Gemini failed ({Msg}), using Google", ex.Message);
+                Note(SongReason.Of("gemini", ex));
                 lock (_gate)
                 {
                     _geminiRefusals = Math.Min(_geminiRefusals + 1, 4);
@@ -451,6 +514,7 @@ public sealed partial class LyricsTranslator : IDisposable
         var email = access.Email;
         bool tryGoogle;
         lock (_gate) tryGoogle = _clock() >= _googleQuietUntil;
+        if (!tryGoogle) Note(new("google", "resting", RetryInSec: RestSec(_googleQuietUntil)));
         if (tryGoogle)
         {
             try
@@ -462,6 +526,7 @@ public sealed partial class LyricsTranslator : IDisposable
             catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException)
             {
                 _log.LogInformation("lyrics translation: Google failed ({Msg}), using MyMemory", ex.Message);
+                Note(SongReason.Of("google", ex));
                 lock (_gate)
                 {
                     _googleRefusals = Math.Min(_googleRefusals + 1, 4);
@@ -788,6 +853,20 @@ public sealed partial class LyricsTranslator : IDisposable
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9.\-]{0,79}$")]
     private static partial Regex ModelName();
+
+    /// <summary>Fork: Settings › Saved lyrics and descriptions: how many translated songs are kept on disk.</summary>
+    public int SavedCount() => _cacheDir is not null && Directory.Exists(_cacheDir) ? Directory.GetFiles(_cacheDir, "*.json").Length : 0;
+
+    /// <summary>Fork: forgets every translated song (disk and memory), so each is translated again when it plays.</summary>
+    public int ForgetAll()
+    {
+        lock (_gate) _memory.Clear();
+        if (_cacheDir is null || !Directory.Exists(_cacheDir)) return 0;
+        var n = 0;
+        foreach (var f in Directory.GetFiles(_cacheDir, "*.json"))
+            try { File.Delete(f); n++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return n;
+    }
 
     public void Dispose() => _http.Dispose();
 }
