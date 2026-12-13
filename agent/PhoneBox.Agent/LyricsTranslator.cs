@@ -338,6 +338,15 @@ public sealed partial class LyricsTranslator : IDisposable
         text.Replace("\r", "").Split('\n').Select(p => SpacesRe().Replace(p, " ").Trim()).Where(p => p.Length > 0).ToList();
 
     /// <summary>Whether the lyrics with this key are translated already (in memory, or on disk by Gemini or with Gemini unavailable).</summary>
+    /// <summary>Fork: whether these lyrics need no request: already in the target language, or translated before.</summary>
+    public bool NeedsNoRequest(IReadOnlyList<string> lines, string target, TranslatorAccess access)
+    {
+        target = NormalizeTarget(target);
+        if (lines.Count == 0 || LooksLike(string.Join('\n', lines), target)) return true;
+        var extra = access.HasGemini ? (access.Instructions ?? "").Trim() : "";
+        return HasLyrics(KeyOf(lines, extra.Length > 0 ? target + "\n" + extra : target), access);
+    }
+
     private bool HasLyrics(string key, TranslatorAccess access)
     {
         lock (_gate)
