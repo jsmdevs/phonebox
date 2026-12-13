@@ -13,8 +13,19 @@ namespace PhoneBox.Agent;
 /// widget's lookup is off) or error. <paramref name="Source"/>: genius or gemini (who wrote it); <paramref name="TranslatedBy"/>:
 /// gemini, google or mymemory, null when it was not translated. <paramref name="Setup"/>: no Genius token (and no Gemini key).
 /// </summary>
+/// <summary>Fork: a description kept on disk, as Settings lists it.</summary>
+public sealed record SavedSongInfo(string Key, string? Title, string? Artist, string? Source, string? TranslatedBy, string Preview, long SavedAt);
+
 public sealed record SongInfoResult(string Status, string? Title = null, string? Artist = null, string? Text = null,
-    string? Source = null, string? TranslatedBy = null, bool Setup = false);
+    string? Source = null, string? TranslatedBy = null, bool Setup = false)
+{
+    /// <summary>Fork: why each service asked gave nothing (shown under the widget's message).</summary>
+    public IReadOnlyList<SongReason>? Reasons { get; init; }
+    /// <summary>Fork: when the widget asks again by itself, for an error.</summary>
+    public int? RetryInSec { get; init; }
+    /// <summary>Fork: the short Genius description shown because Gemini could not write a fuller one.</summary>
+    public bool ShortFallback { get; init; }
+}
 
 /// <summary>Genius's answer for one song: its page and its description (null when Genius has none: "?" or empty).</summary>
 public sealed record GeniusSong(long Id, string Title, string Artist, string? Url, string? Description);
@@ -28,7 +39,7 @@ public sealed record GeniusSong(long Id, string Title, string Artist, string? Ur
 /// in a request of its own (Google or MyMemory when Gemini is not set up or refuses). Answers are kept in memory and on
 /// disk (<see cref="CacheDir"/>), so a song is described once. Only for an About the song widget on an enabled page.
 /// </summary>
-public sealed class SongInfoService : IDisposable
+public sealed partial class SongInfoService : IDisposable
 {
     public const string Host = "https://api.genius.com";
     internal const int MemorySongs = 100;
@@ -46,6 +57,7 @@ public sealed class SongInfoService : IDisposable
     private readonly Dictionary<string, Task<SongInfoResult>> _pending = [];
     private readonly Dictionary<string, (GeniusSong? Song, long Until)> _genius = [];
     private int _failures;
+    private IReadOnlyList<SongReason>? _lastReasons;
     private long _quietUntil;
 
     public static string CacheDir => Path.Combine(AppPaths.LocalDir, "song-info");
@@ -83,7 +95,7 @@ public sealed class SongInfoService : IDisposable
         if (MediaService.Skips(w, media)) return new SongInfoResult("notstreaming");
         var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
         if (title.Length == 0) return new SongInfoResult("idle");
-        var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, ct);
+        var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, MinGeniusChars(w), ct);
         return result with { Title = title, Artist = artist };
     }
 
@@ -102,7 +114,7 @@ public sealed class SongInfoService : IDisposable
             if (w is null || MediaService.Skips(w, media)) return;
             var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
             if (title.Length == 0) return;
-            await Bundle(media, title, artist, deviceId, lyricsTarget, w.Bool("aiFallback") != false, ct);
+            await Bundle(media, title, artist, deviceId, lyricsTarget, w.Bool("aiFallback") != false, MinGeniusChars(w), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -110,10 +122,15 @@ public sealed class SongInfoService : IDisposable
         }
     }
 
+    /// <summary>Fork: the widget's "Shortest Genius description shown" (characters, spaces and line breaks counted; 250 by
+    /// default, 0 = any): a shorter one is left for Gemini to write a fuller one from.</summary>
+    public const int DefaultMinGeniusChars = 250;
+    public static int MinGeniusChars(WidgetConfig? w) => Math.Clamp(w?.Int("minGeniusChars") ?? DefaultMinGeniusChars, 0, 5000);
+
     // one answer per song, language and fallback choice, however many widgets or endpoints ask at once
-    private async Task<SongInfoResult> Bundle(MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, CancellationToken ct)
+    private async Task<SongInfoResult> Bundle(MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars, CancellationToken ct)
     {
-        var key = string.Join('\n', artist, title, target, ai).ToLowerInvariant();
+        var key = string.Join('\n', artist, title, target, ai, minChars).ToLowerInvariant();
         Task<SongInfoResult> task;
         lock (_gate)
         {
@@ -121,7 +138,7 @@ public sealed class SongInfoService : IDisposable
             if (_memory.TryGetValue(key, out var hit) && hit.Until > now) return hit.Result;
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => Load(key, media, title, artist, deviceId, target, ai));
+                running = Task.Run(() => Load(key, media, title, artist, deviceId, target, ai, minChars));
                 _pending[key] = running;
                 _ = running.ContinueWith(done =>
                 {
@@ -134,7 +151,7 @@ public sealed class SongInfoService : IDisposable
         return await task.WaitAsync(ct);
     }
 
-    private async Task<SongInfoResult> Load(string key, MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai)
+    private async Task<SongInfoResult> Load(string key, MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars = 0)
     {
         var cfg = _config.Get();
         var token = cfg.Genius?.Token?.Trim();
@@ -142,18 +159,38 @@ public sealed class SongInfoService : IDisposable
         var hasGemini = !string.IsNullOrWhiteSpace(tc?.GeminiKey);
         if (string.IsNullOrEmpty(token) && !(ai && hasGemini)) return Remember(key, new SongInfoResult("none", Setup: true), 60_000);
         long quiet;
-        lock (_gate) quiet = Math.Max(0, _quietUntil - _clock());
-        if (quiet > 0) return Remember(key, new SongInfoResult("error"), quiet);
+        IReadOnlyList<SongReason>? lastReasons;
+        lock (_gate) { quiet = Math.Max(0, _quietUntil - _clock()); lastReasons = _lastReasons; }
+        if (quiet > 0) return Remember(key, new SongInfoResult("error") { Reasons = lastReasons, RetryInSec = Sec(quiet) }, quiet);
+        // fork: why each service gave nothing, for the widget to say (no song names, keys or tokens)
+        var reasons = new List<SongReason>();
         try
         {
             GeniusSong? song = null;
-            if (!string.IsNullOrEmpty(token)) song = await Genius(title, artist, token);
+            if (!string.IsNullOrEmpty(token))
+            {
+                try { song = await Genius(title, artist, token); }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+                {
+                    reasons.Add(SongReason.Of("genius", ex));
+                    return Fail(key, $"Genius: {ex.Message} ({ex.GetBaseException().Message})", reasons);
+                }
+                if (song is null) reasons.Add(new("genius", "notfound"));
+                else if (song.Description is null) reasons.Add(new("genius", "nodesc"));
+            }
             var text = song?.Description;
-            if (text is null && !(ai && hasGemini)) return Remember(key, new SongInfoResult("none", Source: "genius"), 6 * 3600_000L);
-            var diskKey = DiskKey(target, text ?? "ai\n" + artist + "\n" + title);
+            // fork: a Genius description shorter than the widget's minimum says little: Gemini writes one instead, with it
+            // as a note (and it is still shown, translated, when Gemini cannot)
+            string? note = null;
+            if (text is not null && minChars > 0 && text.Length < minChars && ai && hasGemini)
+            {
+                (note, text) = (text, null);
+                reasons.Add(new("genius", "short"));
+            }
+            if (text is null && !(ai && hasGemini)) return Remember(key, new SongInfoResult("none", Source: "genius") { Reasons = reasons }, 6 * 3600_000L);
+            var diskKey = DiskKey(target, text ?? (note is null ? "" : "short\n") + "ai\n" + artist + "\n" + title);
             if (ReadDisk(diskKey) is { } saved) return Remember(key, saved, 24 * 3600_000L);
 
-            // the lyrics go along when a Synced lyrics widget on this phone translates into the same language
             var lines = new List<string>();
             var access = new TranslatorAccess(null, tc?.GeminiKey, tc?.GeminiModel);
             // the lyrics go along when a Synced lyrics widget on this phone translates into the same language; a lyrics
@@ -172,24 +209,42 @@ public sealed class SongInfoService : IDisposable
                 var found = await _lyrics.ForAsync(media, deviceId, lyricWidgets[0].Key, CancellationToken.None);
                 if (found.Status == "ok") context = LyricsTranslator.LinesOf(found);
             }
-            var ask = new DescriptionAsk(text, song?.Title ?? title, song?.Artist ?? artist, string.IsNullOrWhiteSpace(media.Album) ? null : media.Album.Trim()) { Lyrics = context };
+            var ask = new DescriptionAsk(text, song?.Title ?? title, song?.Artist ?? artist, string.IsNullOrWhiteSpace(media.Album) ? null : media.Album.Trim()) { Lyrics = context, GeniusNote = note };
             var desc = await _translator.DescribeAsync(lines, target, access, ask, CancellationToken.None);
-            lock (_gate) _failures = 0;
-            if (desc.Status == "none") return Remember(key, new SongInfoResult("none", Source: "gemini"), 6 * 3600_000L);
-            if (desc.Status != "ok") return Fail(key, "the description could not be translated or written");
+            if (desc.Reasons is { } r1) reasons.AddRange(r1);
+            var shortFallback = false;
+            if (note is not null && desc.Status != "ok")
+            {
+                // Gemini could not write one: the short Genius description, translated as usual, with a note saying so
+                shortFallback = true;
+                text = note;
+                desc = await _translator.DescribeAsync(lines, target, access, ask with { Text = text, GeniusNote = null }, CancellationToken.None);
+                if (desc.Reasons is { } r2) reasons.AddRange(r2.Where(x => x.Source != "gemini" || !reasons.Any(y => y.Source == "gemini")));
+            }
+            if (desc.Status == "none") return Remember(key, new SongInfoResult("none", Source: "gemini") { Reasons = reasons }, 6 * 3600_000L);
+            if (desc.Status != "ok") return Fail(key, "the description could not be translated or written", reasons);
+            lock (_gate) { _failures = 0; _lastReasons = null; }
             var result = new SongInfoResult("ok", Text: desc.Text, Source: text is null ? "gemini" : "genius", TranslatedBy: text is null ? null : desc.TranslatedBy);
+            if (shortFallback)
+            {
+                // not kept on disk: Gemini is asked again later (soon when it failed, in 6 h when it knew nothing)
+                var knewNothing = reasons.Any(x => x is { Source: "gemini", Code: "unknown" });
+                return Remember(key, result with { ShortFallback = true, Reasons = reasons }, knewNothing ? 6 * 3600_000L : 30 * 60_000L);
+            }
             // a Genius description translated by a backup is asked again (of Gemini) after an hour
-            if (text is null || desc.TranslatedBy is null or "gemini" || !hasGemini) WriteDisk(diskKey, result);
+            if (text is null || desc.TranslatedBy is null or "gemini" || !hasGemini) WriteDisk(diskKey, result with { Title = song?.Title ?? title, Artist = song?.Artist ?? artist });
             return Remember(key, result, desc.TranslatedBy is "google" or "mymemory" && hasGemini ? 3600_000L : 24 * 3600_000L);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException or KeyNotFoundException)
         {
             // no song names in the log: only why it failed
-            return Fail(key, $"{ex.Message} ({ex.GetBaseException().Message})");
+            return Fail(key, $"{ex.Message} ({ex.GetBaseException().Message})", reasons);
         }
     }
 
-    private SongInfoResult Fail(string key, string why)
+    private static int Sec(long ms) => (int)Math.Max(1, (ms + 999) / 1000);
+
+    private SongInfoResult Fail(string key, string why, IReadOnlyList<SongReason>? reasons = null)
     {
         _log.LogWarning("song description failed: {Msg}", why);
         long keep;
@@ -198,8 +253,9 @@ public sealed class SongInfoService : IDisposable
             _failures = Math.Min(_failures + 1, 16);
             keep = Math.Min(FirstBackoffMs << (_failures - 1), MaxBackoffMs);
             _quietUntil = Math.Max(_quietUntil, _clock() + keep);
+            _lastReasons = reasons is { Count: > 0 } ? [.. reasons] : null;
         }
-        return Remember(key, new SongInfoResult("error"), keep);
+        return Remember(key, new SongInfoResult("error") { Reasons = _lastReasons, RetryInSec = Sec(keep) }, keep);
     }
 
     /// <summary>The song on Genius: a search by title and artist, the best hit, then the song's own page for its description.</summary>
@@ -343,7 +399,7 @@ public sealed class SongInfoService : IDisposable
         {
             Directory.CreateDirectory(_cacheDir);
             var tmp = Path.Combine(_cacheDir, key + ".tmp");
-            File.WriteAllText(tmp, JsonSerializer.Serialize(result with { Title = null, Artist = null }, JsonOpts));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(result, JsonOpts)); // fork: with the song's name, for Settings' list
             File.Move(tmp, Path.Combine(_cacheDir, key + ".json"), overwrite: true);
             // fork: every song is kept (the user's choice): a few KB each
         }
@@ -351,6 +407,59 @@ public sealed class SongInfoService : IDisposable
         {
             _log.LogInformation("song description: could not keep it on disk ({Msg})", ex.Message);
         }
+    }
+
+    /// <summary>Fork: Settings › Saved lyrics and descriptions: the descriptions kept on disk, newest first (a file written
+    /// before the song's name was kept has none: its text's start stands in).</summary>
+    public List<SavedSongInfo> Saved()
+    {
+        var list = new List<SavedSongInfo>();
+        if (_cacheDir is null || !Directory.Exists(_cacheDir)) return list;
+        foreach (var f in new DirectoryInfo(_cacheDir).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc))
+        {
+            SongInfoResult? r = null;
+            try { r = JsonSerializer.Deserialize<SongInfoResult>(File.ReadAllText(f.FullName), JsonOpts); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+            var text = r?.Text ?? "";
+            list.Add(new SavedSongInfo(Path.GetFileNameWithoutExtension(f.Name), r?.Title, r?.Artist, r?.Source, r?.TranslatedBy,
+                text.Length > 90 ? text[..90].TrimEnd() + "…" : text, new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds()));
+        }
+        return list;
+    }
+
+    [GeneratedRegex("^[0-9a-f]{32}$")]
+    private static partial Regex SavedKey();
+
+    /// <summary>Fork: forgets descriptions (all, one by its key, or every one of a song) on disk and in memory, so the next
+    /// play looks the song up again. Returns how many files went.</summary>
+    public int Forget(string? key = null, string? title = null, string? artist = null)
+    {
+        lock (_gate) { _memory.Clear(); _genius.Clear(); }
+        if (_cacheDir is null || !Directory.Exists(_cacheDir)) return 0;
+        if (key is not null && !SavedKey().IsMatch(key)) return 0;
+        var n = 0;
+        foreach (var f in new DirectoryInfo(_cacheDir).GetFiles(key is null ? "*.json" : key + ".json"))
+        {
+            if (title is not null)
+            {
+                SongInfoResult? r = null;
+                try { r = JsonSerializer.Deserialize<SongInfoResult>(File.ReadAllText(f.FullName), JsonOpts); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+                if (r is null || !SameSong(r.Title, r.Artist, title, artist)) continue;
+            }
+            try { f.Delete(); n++; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return n;
+    }
+
+    private static bool SameSong(string? savedTitle, string? savedArtist, string title, string? artist)
+    {
+        var st = FoldAll(savedTitle);
+        var t = FoldAll(title);
+        if (st.Length == 0 || t.Length == 0 || !(st == t || st.StartsWith(t) || t.StartsWith(st))) return false;
+        var sa = FoldAll(savedArtist);
+        var a = FoldAll(artist);
+        return sa.Length == 0 || a.Length == 0 || sa.Contains(a) || a.Contains(sa);
     }
 
     public void Dispose() => _http.Dispose();
