@@ -43,6 +43,14 @@ internal static class MediaService
         return null;
     }
 
+    /// <summary>Fork: whether what plays comes from a known music streaming service (the agent's lookup, else the player's
+    /// name). Plain YouTube, local players and games are not: the lyrics and About the song widgets ask nobody for them
+    /// while their "Only for music streaming services" option is on (the default).</summary>
+    internal static bool IsStreaming(MediaSnapshot? media) => media is not null && (media.Service is { Length: > 0 } || FromName(media.App) is not null);
+
+    /// <summary>True when the widget's "Only for music streaming services" (on by default) keeps this track from being looked up.</summary>
+    internal static bool Skips(WidgetConfig? w, MediaSnapshot? media) => w?.Bool("streamingOnly") != false && !IsStreaming(media);
+
     /// <summary>True for a player id that is a web browser: Windows names the browser, not the site that plays.</summary>
     internal static bool IsBrowser(string? sourceId, string? app)
     {

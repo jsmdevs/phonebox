@@ -44,14 +44,14 @@ public sealed record TranslatorAccess(string? Email = null, string? GeminiKey = 
 /// official API), then MyMemory. Each one that refuses or fails rests for a while and the next one takes the song. Only
 /// for a Synced lyrics widget whose "Translate the lyrics" is on (off by default); it sends the song's lines and the
 /// target language, nothing else. A song is translated once: the answer is kept in memory and on disk
-/// (<see cref="CacheDir"/>, at most <see cref="DiskFiles"/> songs), so playing it again asks nobody. After a failure of
+/// (<see cref="CacheDir"/>, every song), so playing it again asks nobody. After a failure of
 /// all of them nothing is asked for a while, longer after each failure in a row.
 /// </summary>
 public sealed partial class LyricsTranslator : IDisposable
 {
     public const string Host = "https://translate.googleapis.com";
     public const string DefaultTarget = "es";
-    internal const int MemorySongs = 100, DiskFiles = 500, BatchChars = 1500;
+    internal const int MemorySongs = 100, BatchChars = 1500;
     internal const long FirstBackoffMs = 60_000, MaxBackoffMs = 30 * 60_000, GoogleRestMs = 30 * 60_000;
     public const string MyMemoryHost = "https://api.mymemory.translated.net";
     internal const int MyMemoryBytes = 450;
@@ -767,9 +767,7 @@ public sealed partial class LyricsTranslator : IDisposable
             var tmp = Path.Combine(_cacheDir, key + ".tmp");
             File.WriteAllText(tmp, JsonSerializer.Serialize(result, JsonOpts));
             File.Move(tmp, Path.Combine(_cacheDir, key + ".json"), overwrite: true);
-            var files = new DirectoryInfo(_cacheDir).GetFiles("*.json");
-            if (files.Length > DiskFiles)
-                foreach (var old in files.OrderBy(f => f.LastWriteTimeUtc).Take(files.Length - DiskFiles)) old.Delete();
+            // fork: every song is kept (the user's choice): a few KB each
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
