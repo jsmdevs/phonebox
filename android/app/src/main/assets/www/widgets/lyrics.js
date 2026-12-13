@@ -81,7 +81,7 @@ W.lyrics = {
       el.append(h('div', 'ly-tr', other));
       return el;
     };
-    const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist, m.album, m.durMs].join('\n') : ''); // the agent only knows the computer's songs
+    const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist, m.album, m.durMs, !!m.service].join('\n') : ''); // the agent only knows the computer's songs
     // a player that reports no timeline (no length) gives no position to follow
     const hasPosition = () => Number(media?.durMs) > 0;
     const say = (text) => { note.textContent = text; note.hidden = !text; };
