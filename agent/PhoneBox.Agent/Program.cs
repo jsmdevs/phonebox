@@ -1522,7 +1522,11 @@ app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, Me
     // never wait for Genius and the description)
     var songLines = LyricsTranslator.LinesOf(found);
     if (!translator.NeedsNoRequest(songLines, LyricsTranslator.TargetOf(w), access))
+    {
+        // fork: the widget's page is not on screen (prefetch=1): Gemini waits until it is in view
+        if (req.Query["prefetch"] == "1" && access.HasGemini) return Results.Json(new LyricsTranslation("deferred", Target: LyricsTranslator.TargetOf(w)));
         await songInfo.PrepareForLyricsAsync(shown, device, LyricsTranslator.TargetOf(w), ct);
+    }
     return Results.Json(await translator.TranslateAsync(songLines, LyricsTranslator.TargetOf(w), access, ct));
 });
 // Fork: About the song: Genius's description of the song playing now (translated), or one Gemini writes when Genius has
@@ -1531,7 +1535,7 @@ app.MapGet("/api/songinfo", async (string? widget, HttpRequest req, MediaMonitor
 {
     var shown = deck.EffectiveMedia(media.Snapshot());
     if (shown?.App == "Internet Radio") shown = null;
-    return Results.Json(await songInfo.ForAsync(shown, req.Headers["X-PhoneBox-Device"].ToString(), widget, ct));
+    return Results.Json(await songInfo.ForAsync(shown, req.Headers["X-PhoneBox-Device"].ToString(), widget, ct, req.Query["prefetch"] == "1"));
 });
 // Fork: Settings › Saved lyrics and descriptions (this computer only, not over the LAN): what is kept on disk, and
 // forgetting it so a song is looked up again.
