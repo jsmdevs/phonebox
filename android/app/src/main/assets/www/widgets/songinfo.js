@@ -1,5 +1,6 @@
 import { api, h, media, t } from '../main.js';
 import { W } from '../registry.js';
+import { onScreen, whenInView } from './in-view.js';
 
 // fork: About the song. Genius's description of the song playing on the computer (translated by the agent when it is not
 // already in the widget's language), or one Gemini wrote when Genius has none. It scrolls down by itself at the chosen
@@ -75,7 +76,7 @@ W.songinfo = {
     box.append(head, song, list, bar, note, why);
     const speed = SPEEDS[o.scrollSpeed] || SPEEDS.normal;
     const loop = o.loop !== false;
-    let track = '', gen = 0, retryAt = 0, status = '';
+    let track = '', gen = 0, retryAt = 0, status = '', deferred = false;
     // the scroll: its own position (fractions of a pixel add up even where scrollTop keeps whole pixels), paused at the top,
     // at the end and after a touch; it runs only while the widget is on screen
     let y = 0, last = 0, holdUntil = 0, phase = 'down', frame = 0, visible = true;
@@ -151,12 +152,19 @@ W.songinfo = {
     const trackKey = (m) => (m?.title && !m.phone ? [m.app, m.title, m.artist, !!m.service].join('\n') : '');
     const load = async (key) => {
       const mine = ++gen;
+      deferred = false;
       if (o.lookup === false) { show({ status: 'off' }); return; }
       song.textContent = [media?.title, media?.artist].filter(Boolean).join(' · ');
       song.hidden = !showSong || !song.textContent;
       show({ status: 'loading' });
       let a;
-      try { a = await api(`/songinfo?${wq}`, 'GET', 45_000); } catch (_) { a = { status: 'error' }; }
+      const ahead = typeof IntersectionObserver === 'function' && !onScreen(box);
+      try { a = await api(`/songinfo?${wq}${ahead ? '&prefetch=1' : ''}`, 'GET', 45_000); } catch (_) { a = { status: 'error' }; }
+      if (mine === gen && key === track && a?.status === 'deferred') { // still "loading" until in view
+        deferred = true;
+        if (onScreen(box)) load(key); // it came into view while the agent answered
+        return;
+      }
       if (mine !== gen || key !== track) return; // another song since
       if (!a || typeof a !== 'object') a = { status: 'error' };
       if (a.status === 'ok' && (a.title || a.artist)) song.textContent = [a.title, a.artist].filter(Boolean).join(' · ');
@@ -164,6 +172,7 @@ W.songinfo = {
       show(a);
     };
     show({ status: o.lookup === false ? 'off' : 'idle' });
+    whenInView(box, () => { if (deferred && track) load(track); });
     return {
       update() {
         const key = trackKey(media);
