@@ -131,6 +131,31 @@ public sealed class SongInfoServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OffScreenGeminiWaitsButGeniusIsAsked()
+    {
+        var net = new Net { Description = "?", LyricsFound = false };
+        var (info, _, _) = Make(Config(lyricsWidget: false), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None, prefetch: true);
+        Assert.Equal("deferred", a.Status);
+        Assert.NotEmpty(net.Genius);
+        Assert.Empty(net.Gemini);
+        var b = await info.ForAsync(Track(), null, "p/s", CancellationToken.None);
+        Assert.Equal("ok", b.Status);
+        Assert.Single(net.Gemini);
+    }
+
+    [Fact]
+    public async Task OffScreenASpanishGeniusDescriptionIsShownAtOnce()
+    {
+        var net = new Net { Description = "«Midnight Circuit» es el primer sencillo del segundo álbum de la banda. La canción habla de un narrador que maneja por la ciudad de noche y de los recuerdos que se le cruzan en el camino." };
+        var (info, _, _) = Make(Config(lyricsWidget: false), net);
+        var a = await info.ForAsync(Track(), null, "p/s", CancellationToken.None, prefetch: true);
+        Assert.Equal("ok", a.Status);
+        Assert.Equal("genius", a.Source);
+        Assert.Empty(net.Gemini);
+    }
+
+    [Fact]
     public async Task NewExtraInstructionsWriteTheDescriptionAgain()
     {
         var dir = Path.Combine(_dir, "song-info-" + Guid.NewGuid().ToString("N"));

@@ -1,5 +1,6 @@
 import { D, api, h, haptic, icon, media, mediaPosMs, scrollBehavior, seekMedia, t } from '../main.js';
 import { W } from '../registry.js';
+import { onScreen, whenInView } from './in-view.js';
 
 // ---------------------------------------------------------------- lyrics (LRCLIB, asked by the agent)
 
@@ -192,7 +193,8 @@ W.lyrics = {
       trSlow = false;
       setTimeout(() => { if (gen === trGen && trStatus === 'loading') { trSlow = true; if (timedShown) say(t('w.lyrics.translating')); } }, 1000);
       let answer;
-      try { answer = await api(`/lyrics/translation?${wq}`, 'GET', 30_000); }
+      const ahead = typeof IntersectionObserver === 'function' && !onScreen(box);
+      try { answer = await api(`/lyrics/translation?${wq}${ahead ? '&prefetch=1' : ''}`, 'GET', 30_000); }
       catch (_) { answer = { status: 'error' }; }
       if (gen !== trGen || key !== track) return;
       trStatus = answer && typeof answer === 'object' ? String(answer.status || 'error') : 'error';
@@ -200,9 +202,12 @@ W.lyrics = {
       // fork: a translator is credited only when it translated something (a song already in the language is not)
       showCredit(trStatus === 'ok' ? answer.source : null);
       // retried after 10 s, then 30 s, then every minute
+      if (trStatus === 'deferred' && onScreen(box)) { fetchTranslation(key); return; } // it came into view meanwhile
       if (trStatus === 'error') { trFails++; trRetryAt = Date.now() + ([10_000, 30_000][trFails - 1] || 60_000); } else trFails = 0;
       paint();
     };
+    // fork: a translation left for Gemini while the page was off screen is asked for once it comes into view
+    whenInView(box, () => { if (track && trMode && trStatus === 'deferred' && result?.status === 'ok') fetchTranslation(track); });
     paint(); // nothing playing yet: the idle note until the first update brings a track
     return {
       update(kind) {

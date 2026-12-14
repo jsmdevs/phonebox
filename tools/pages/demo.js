@@ -1357,6 +1357,8 @@
       const w = panelWidget(await config(), q.get('widget'), 'songinfo');
       if (!w || w.options?.lookup === false) return json({ status: 'off' });
       const [title, artist] = TRACKS[player.track];
+      // fork: off screen (a neighbour page kept ready) Gemini waits, as on the agent
+      if (q.get('prefetch') === '1' && player.track < 2) return json({ status: 'deferred' });
       if (player.track === 0) return json({ status: 'ok', title, artist, source: 'genius', translatedBy: 'gemini', text: DEMO_SONGINFO[0] });
       if (player.track === 1) return json({ status: 'ok', title, artist, source: 'gemini', text: DEMO_SONGINFO[1] });
       return json({ status: 'none', title, artist, source: 'genius' });
@@ -1365,6 +1367,7 @@
       const w = panelWidget(await config(), q.get('widget'), 'lyrics');
       if (!['only', 'both'].includes(w?.options?.translate)) return json({ status: 'off' });
       if (w?.options?.lookup !== true || player.track > 1) return json({ status: 'none' });
+      if (q.get('prefetch') === '1') return json({ status: 'deferred', target: w.options.translateTo || 'es' });
       const lines = {};
       for (const [, l] of DEMO_LYRICS) if (l && !l.startsWith('Ooh')) lines[l] = `ES: ${l}`;
       return json({ status: 'ok', lang: 'en', target: w.options.translateTo || 'es', lines, source: 'gemini' });

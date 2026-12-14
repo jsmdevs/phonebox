@@ -50,3 +50,24 @@ test('the credit names only who wrote it, and a small widget keeps the title rea
   });
   expect(out).toEqual(['Genius', 'Gemini', 'Genius · Google', 'Gemini']);
 });
+
+test('on a page next to the one showing, Gemini waits until the page comes into view', async ({ page }) => {
+  await page.goto('/panel/');
+  await page.evaluate(() => {
+    const cfg = JSON.parse(localStorage.getItem('pb-demo-config') || 'null') || {};
+    localStorage.setItem('pb-demo-config', JSON.stringify({ ...cfg, shortcuts: cfg.shortcuts || [], pages: [
+      { id: 'home', title: 'Home', icon: '', enabled: true, widgets: [{ id: 'c', type: 'clock', x: 0, y: 0, w: 6, h: 3 }] },
+      { id: 'music', title: 'Music', icon: '', enabled: true, widgets: [
+        { id: 's', type: 'songinfo', x: 0, y: 0, w: 6, h: 4 },
+        { id: 'l', type: 'lyrics', x: 6, y: 0, w: 6, h: 4, options: { lookup: true, translate: 'only' } }] }] }));
+  });
+  await page.reload();
+  const w = page.locator('.w-songinfo');
+  // the Music page is next to Home: the song is looked up, Gemini is not (still "Looking it up…")
+  await expect(w.locator('.si-song')).toHaveText('Midnight Circuit · Neon Harbor');
+  await page.waitForTimeout(1500);
+  await expect(w).not.toHaveClass(/si-ok/);
+  await page.evaluate(async () => (await import('./main.js')).goPage(1));
+  await expect(w).toHaveClass(/si-ok/);
+  await expect(page.locator('.w-lyrics .ly-credit')).toHaveText('LRCLIB · Gemini');
+});
