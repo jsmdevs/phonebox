@@ -89,7 +89,9 @@ public sealed partial class SongInfoService : IDisposable
     public static string TargetOf(WidgetConfig? w) => LyricsTranslator.NormalizeTarget(w?.Str("translateTo"));
 
     /// <summary>For the About the song widget the phone names ("pageId/widgetId"): the playing song's description.</summary>
-    public async Task<SongInfoResult> ForAsync(MediaSnapshot? media, string? deviceId, string? widget, CancellationToken ct)
+    /// <param name="prefetch">Fork: the widget's page is not on screen (a neighbour the panel keeps ready): Genius is asked
+    /// (free), Gemini is not; a song that needs Gemini answers "deferred" and the widget asks again once it is in view.</param>
+    public async Task<SongInfoResult> ForAsync(MediaSnapshot? media, string? deviceId, string? widget, CancellationToken ct, bool prefetch = false)
     {
         var w = PanelWidgets.Find(_config.Get(), deviceId, widget, "songinfo");
         if (w is null || w.Bool("lookup") == false) return new SongInfoResult("off");
@@ -97,7 +99,7 @@ public sealed partial class SongInfoService : IDisposable
         if (MediaService.Skips(w, media)) return new SongInfoResult("notstreaming");
         var (title, artist) = LyricsService.CleanQuery(media.Title, media.Artist);
         if (title.Length == 0) return new SongInfoResult("idle");
-        var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, MinGeniusChars(w), WriteInstructionsOf(w), ct);
+        var result = await Bundle(media, title, artist, deviceId, TargetOf(w), w.Bool("aiFallback") != false, MinGeniusChars(w), WriteInstructionsOf(w), ct, prefetch);
         return result with { Title = title, Artist = artist };
     }
 
@@ -137,9 +139,9 @@ public sealed partial class SongInfoService : IDisposable
     }
 
     // one answer per song, language and fallback choice, however many widgets or endpoints ask at once
-    private async Task<SongInfoResult> Bundle(MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars, string asked, CancellationToken ct)
+    private async Task<SongInfoResult> Bundle(MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars, string asked, CancellationToken ct, bool prefetch = false)
     {
-        var key = string.Join('\n', artist, title, target, ai, minChars).ToLowerInvariant() + "\n" + asked;
+        var key = string.Join('\n', artist, title, target, ai, minChars).ToLowerInvariant() + "\n" + asked + (prefetch ? "\nprefetch" : "");
         Task<SongInfoResult> task;
         lock (_gate)
         {
@@ -147,7 +149,7 @@ public sealed partial class SongInfoService : IDisposable
             if (_memory.TryGetValue(key, out var hit) && hit.Until > now) return hit.Result;
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => Load(key, media, title, artist, deviceId, target, ai, minChars, asked));
+                running = Task.Run(() => Load(key, media, title, artist, deviceId, target, ai, minChars, asked, prefetch));
                 _pending[key] = running;
                 _ = running.ContinueWith(done =>
                 {
@@ -160,7 +162,7 @@ public sealed partial class SongInfoService : IDisposable
         return await task.WaitAsync(ct);
     }
 
-    private async Task<SongInfoResult> Load(string key, MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars = 0, string asked = "")
+    private async Task<SongInfoResult> Load(string key, MediaSnapshot media, string title, string artist, string? deviceId, string target, bool ai, int minChars = 0, string asked = "", bool prefetch = false)
     {
         var cfg = _config.Get();
         var token = cfg.Genius?.Token?.Trim();
@@ -215,6 +217,10 @@ public sealed partial class SongInfoService : IDisposable
             // a description Gemini writes depends on the widget's extra instructions: other instructions, another answer
             var diskKey = DiskKey(target, text ?? (note is null ? "" : "short\n") + "ai\n" + artist + "\n" + title + (asked.Length > 0 ? "\n" + asked : ""));
             if (ReadDisk(diskKey) is { } saved) return Remember(key, saved, 24 * 3600_000L);
+            // fork: off screen, Gemini waits until the widget is in view (a Genius description already in the language needs
+            // nobody; with no Gemini key the free translators go on as usual). Not remembered: the real ask comes later
+            if (prefetch && hasGemini && (text is null ? ai : !LyricsTranslator.LooksLike(text, target)))
+                return new SongInfoResult("deferred");
 
             var lines = new List<string>();
             var access = new TranslatorAccess(null, tc?.GeminiKey, tc?.GeminiModel, GeminiBackupModel: tc?.GeminiBackupModel);
