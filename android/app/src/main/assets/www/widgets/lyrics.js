@@ -203,7 +203,7 @@ export function parsePlayerOffsets(list) {
 
 /** A song's identity for lyric purposes (the agent only knows the computer's songs): app, title, artist, album, length. */
 export function lyricKeyOf(m) {
-  return (m?.title && !m.phone ? [m.app, m.title, m.artist, m.album, m.durMs].join('\n') : '');
+  return (m?.title && !m.phone ? [m.app, m.title, m.artist, m.album, m.durMs, !!m.service].join('\n') : '');
 }
 
 /**
