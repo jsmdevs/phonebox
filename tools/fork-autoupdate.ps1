@@ -291,6 +291,11 @@ try {
     $newTip = GitQ rev-parse HEAD
     G log --oneline "$tag..HEAD" | Out-Null
 
+    # los textos se cargan en orden: un <script> sin defer en el panel (una mezcla mal resuelta) corre antes que los idiomas
+    # y deja claves sueltas como panel.hue.title en vez de los textos
+    $index = (& git -C $wt show 'HEAD:android/app/src/main/assets/www/index.html' 2>$null) -join "`n"
+    if ($index -match '<script src="([^"]+)"') { throw "index.html carga $($Matches[1]) sin defer: los textos del panel saldrian sin traducir." }
+
     # ajustes nuevos de upstream: se marcan solos con la insignia celeste ("nueva funcion") en Configuracion
     $bindsOf = { param($rev) $t = (& git -C $wt show "${rev}:agent/PhoneBox.Agent/settings.html" 2>$null) -join "`n"; [regex]::Matches($t, 'data-bind="([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique }
     $newBinds = @(Compare-Object @(& $bindsOf $oldBase) @(& $bindsOf $tag) | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject)
