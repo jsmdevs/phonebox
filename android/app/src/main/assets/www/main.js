@@ -5674,7 +5674,8 @@ function applyWear(now = Date.now()) {
   if (now - wearSavedAt >= 30_000) wearSave(now);
 } // woken on plug-in, back from another app
 
-const fireworks = newYearFireworks({ store, canShow: () => !PREVIEW && cfg.display?.newYearShow !== false && !nightOn && !eInk
+// fork: nor over the pure black of an idle or unreachable PC (it would light a panel that is meant to be off)
+const fireworks = newYearFireworks({ store, canShow: () => !PREVIEW && cfg.display?.newYearShow !== false && !nightOn && !blackedOut && !eInk
   && !reducedMotion.matches && !idle() });
 
 export function tick() {

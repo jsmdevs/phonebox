@@ -79,7 +79,8 @@ public sealed partial class LyricsService : IDisposable
         if (!Wanted(deviceId, widget)) return new LyricsResult("off");
         if (media is null || string.IsNullOrWhiteSpace(media.Title)) return new LyricsResult("idle");
         // fork: only music from a streaming service is looked up (the widget's option, on by default)
-        if (MediaService.Skips(PanelWidgets.Find(_config.Get(), deviceId, widget, "lyrics"), media)) return new LyricsResult("notstreaming");
+        // not for Now playing's lyric line (upstream, 0.11.8), which has no such option
+        if (PanelWidgets.Find(_config.Get(), deviceId, widget, "lyrics") is { } asking && MediaService.Skips(asking, media)) return new LyricsResult("notstreaming");
         // Apple Music for Windows puts the album after the artist ("Glocky — Northside Melodies") and leaves the album empty:
         // split before the title is cleaned (which compares the artist with the title), and keep the whole field as one
         // more search, for an artist whose own name has such a dash
