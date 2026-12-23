@@ -24,7 +24,7 @@ export function watchOtherPcs() {
 }
 
 function sync() {
-  const on = enabled() && !nightOn && !idle();
+  const on = enabled() && !nightOn && !idle() && !document.body.classList.contains('blackout'); // fork: not over the pure black
   if (on !== watching) {
     watching = on;
     try { bridge?.watchOtherPcs?.(on); } catch (_) {}
