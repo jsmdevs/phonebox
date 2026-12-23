@@ -5433,6 +5433,7 @@ export function undim() {
   lastWake = Date.now();
   if (!dimmed) return;
   dimmed = false;
+  if (blackedOut) watchOtherPcs();
   blackedOut = false;
   document.body.classList.remove('dimmed', 'blackout');
   refreshBatteryReminder?.();
@@ -5485,6 +5486,7 @@ export function applyBurnIn() {
   if (black !== blackedOut) {
     blackedOut = black;
     document.body.classList.toggle('blackout', black);
+    watchOtherPcs(); // fork: nor the other computers' banner over the pure black
     if (!black && !dim) { // the PC was used again: fade out quickly instead of over the slow dim transition
       document.body.classList.add('waking');
       setTimeout(() => document.body.classList.remove('waking'), 300);

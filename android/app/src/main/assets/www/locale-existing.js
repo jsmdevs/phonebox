@@ -3994,6 +3994,7 @@ window.PhoneBoxLocaleData = Object.assign(window.PhoneBoxLocaleData || {}, {
       "s.battery.tuya.offline": "{name} (sin conexión)",
       "s.battery.tuya.loading": "Cargando…",
       "s.battery.tuya.failed": "No se pudieron cargar los dispositivos",
+      "s.battery.tuya.needsSetup": "El cuidado de la batería aún no puede funcionar: escribe el Access ID y el Access Secret y elige el enchufe del cargador.",
       "s.battery.tuya.found": "{n} interruptores encontrados",
       "s.battery.tuya.none": "No se encontraron interruptores",
       "s.battery.tuya.us": "América occidental",

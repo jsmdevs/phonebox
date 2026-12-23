@@ -835,6 +835,7 @@
       's.battery.tuya.offline': '{name} (offline)',
       's.battery.tuya.loading': 'Loading…',
       's.battery.tuya.failed': 'Could not load the devices',
+      's.battery.tuya.needsSetup': 'Battery care cannot work yet: enter the Access ID and Access Secret and choose the charger plug.',
       's.battery.tuya.found': '{n} switches found',
       's.battery.tuya.none': 'No switches found',
       's.battery.tuya.us': 'Western America',

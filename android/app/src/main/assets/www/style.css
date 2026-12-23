@@ -2857,7 +2857,7 @@ body[data-theme="white"] .cpt-bar { background: var(--line); }
 /* ---------- permission prompt ---------- */
 /* another paired computer has a prompt waiting (#2169): a bar over the top edge, above the approval card, which moves down for it */
 #otherPcAsk { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 92; box-sizing: border-box; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 10px; padding: 5px 5px 5px 14px; border-radius: 999px; background: #10131a; border: 1px solid rgba(217, 119, 87, .55); box-shadow: 0 6px 24px rgba(0, 0, 0, .5); color: #eef2f6; font-size: 13px; }
-#otherPcAsk[hidden], body.night #otherPcAsk { display: none; }
+#otherPcAsk[hidden], body.night #otherPcAsk, body.blackout #otherPcAsk { display: none; }
 #otherPcAsk .op-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #otherPcAsk .op-more { flex: none; color: #8a94a3; white-space: nowrap; }
 #otherPcAsk .op-more:empty { display: none; }
