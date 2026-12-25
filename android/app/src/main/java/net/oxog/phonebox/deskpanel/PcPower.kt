@@ -12,27 +12,29 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Fork patch, PC power widget: a Smart Life power card in the PC, read and switched over the Tuya Cloud API by the phone
- * itself, so the PC can be turned on while its agent is off. The agent hands over the Tuya keys and the card once
- * (GET /api/pcpower/link, see [sync]); they are kept in the app's private storage and never reach the panel's page.
+ * Fork patch, PC power widget: a Smart Life power card in the PC, read and switched by the phone
+ * itself, over the home network when the card is in Settings › Devices on your network (see [TuyaLan]), else over the
+ * Tuya Cloud API, so the PC can be turned on while its agent is off. The agent hands over the Tuya keys and the card once
+ * (GET /api/pcpower/link, see [sync]: the card's local key, or the cloud ones); they are kept in the app's private storage and never reach the panel's page.
  * The page only asks for the state or for on / off, and gets the answer through window.onPcPower(id, json).
  */
 class PcPower(private val context: Context, private val link: AgentLink, private val deliver: (String) -> Unit) {
     private val prefs = context.getSharedPreferences("pcpower", Context.MODE_PRIVATE)
     private val worker = Executors.newSingleThreadExecutor()
-    private data class Link(val region: String, val id: String, val secret: String, val device: String, val code: String)
+    private data class Link(val region: String, val id: String, val secret: String, val device: String, val code: String, val localKey: String?)
     @Volatile private var token: String? = null
     @Volatile private var tokenUntil = 0L
     @Volatile private var tokenFor = ""
 
     private fun saved(): Link? {
-        val region = prefs.getString("region", null) ?: return null
-        val id = prefs.getString("id", null) ?: return null
-        val secret = prefs.getString("secret", null) ?: return null
+        val localKey = prefs.getString("localKey", null)
+        val region = prefs.getString("region", null) ?: if (localKey != null) "" else return null
+        val id = prefs.getString("id", null) ?: if (localKey != null) "" else return null
+        val secret = prefs.getString("secret", null) ?: if (localKey != null) "" else return null
         val sw = prefs.getString("switch", null) ?: return null
         val slash = sw.indexOf('/')
         if (slash <= 0) return null
-        return Link(region, id, secret, sw.substring(0, slash), sw.substring(slash + 1))
+        return Link(region, id, secret, sw.substring(0, slash), sw.substring(slash + 1), localKey)
     }
 
     fun ready(): Boolean = saved() != null
@@ -49,8 +51,15 @@ class PcPower(private val context: Context, private val link: AgentLink, private
             val id = l.optString("accessId")
             val secret = l.optString("accessSecret")
             val sw = l.optString("device")
+            val localKey = l.optString("localKey")
+            if (localKey.length == 16 && SWITCH.matches(sw)) {
+                // the address belongs to one card: another card is looked for again
+                val address = if (prefs.getString("switch", null) == sw) prefs.getString("address", null) else null
+                prefs.edit().clear().putString("switch", sw).putString("localKey", localKey).putString("address", address).apply()
+                return@run
+            }
             if (region !in HOSTS || id.isEmpty() || secret.isEmpty() || !SWITCH.matches(sw)) return@run
-            prefs.edit().putString("region", region).putString("id", id).putString("secret", secret).putString("switch", sw).apply()
+            prefs.edit().clear().putString("region", region).putString("id", id).putString("secret", secret).putString("switch", sw).apply()
         } catch (_: Exception) {}
     }
 
@@ -59,7 +68,13 @@ class PcPower(private val context: Context, private val link: AgentLink, private
         val answer = JSONObject().put("id", id)
         try {
             val l = saved() ?: throw TuyaError("not set up")
-            when (action) {
+            if (l.localKey != null) {
+                val dp = TuyaLan.dpOf(l.code) ?: throw TuyaError("the card has no local number for ${l.code}")
+                val card = TuyaLan(l.device, l.localKey.toByteArray(), { prefs.getString("address", null) }, { prefs.edit().putString("address", it).apply() })
+                if (action == "state") answer.put("on", card.read(dp).opt(dp) as? Boolean ?: throw TuyaError("the card reports no ${l.code}")).put("online", true)
+                else card.set(dp, action == "on")
+                answer.put("ok", true)
+            } else when (action) {
                 "state" -> {
                     val r = call(l, "GET", "/v1.0/iot-03/devices/${l.device}", "") as? JSONObject ?: throw TuyaError("no answer")
                     answer.put("ok", true).put("online", r.optBoolean("online", false))
@@ -78,7 +93,7 @@ class PcPower(private val context: Context, private val link: AgentLink, private
                 else -> throw TuyaError("unknown action")
             }
         } catch (e: Exception) {
-            answer.put("ok", false).put("error", if (e is TuyaError) e.message else "${e.javaClass.simpleName}: ${e.message ?: ""}".take(200))
+            answer.put("ok", false).put("error", if (e is TuyaError || e is TuyaLan.Failure) e.message else "${e.javaClass.simpleName}: ${e.message ?: ""}".take(200))
         }
         deliver(answer.toString())
     }

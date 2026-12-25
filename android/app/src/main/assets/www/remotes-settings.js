@@ -135,6 +135,24 @@
     $('hueLink').disabled = false;
   };
 
-  globalThis.renderRemotes = () => { renderAircon(); renderRoom(); renderHue(); };
+  // ---------------------------------------------------------------- Devices on your network (Tuya local keys)
+  function renderTuyaLan() {
+    const list = (cfg.tuyaLan ??= {}).devices ??= [];
+    if (document.activeElement?.matches('#tlanList input')) return; // not while typing in it
+    const field = (d, key, label, extra) => h('input', { value: d[key] || '', 'aria-label': t(label), placeholder: t(label), spellcheck: 'false', autocomplete: 'off', style: 'flex:1 1 150px;min-width:0',
+      oninput: (e) => { d[key] = e.target.value.trim() || null; renderPcPower(); changed(); }, ...extra });
+    $('tlanList').replaceChildren(...list.map((d) => h('div', { class: 'row', style: 'gap:8px;margin:0 0 8px;flex-wrap:wrap' },
+      field(d, 'name', 's.tlan.name', { type: 'text', oninput: (e) => { d.name = e.target.value; renderPcPower(); changed(); } }),
+      field(d, 'id', 's.tlan.id', { type: 'text' }),
+      field(d, 'key', 's.tlan.key', { type: 'password', autocomplete: 'new-password', maxlength: '16' }),
+      h('button', { class: 'btn sm danger', type: 'button', onclick: () => { cfg.tuyaLan.devices = cfg.tuyaLan.devices.filter((x) => x !== d); renderTuyaLan(); renderPcPower(); changed(); } }, t('s.js.remove')))));
+  }
+  $('tlanAdd').onclick = () => {
+    cfg.tuyaLan.devices.push({ id: null, name: null, key: null });
+    renderTuyaLan(); changed();
+    $('tlanList').lastElementChild?.querySelector('input')?.focus();
+  };
+
+  globalThis.renderRemotes = () => { renderTuyaLan(); renderAircon(); renderRoom(); renderHue(); };
   if (cfg) globalThis.renderRemotes();
 }

@@ -445,6 +445,26 @@ public class ConfigTests
         Assert.False(Load("""{ "pcPower": { "overlay": false } }""").PcPower.Overlay);
     }
 
+    /// <summary>Fork patch: a power card in the local device list needs no cloud keys, and its key never leaves by a plain read.</summary>
+    [Fact]
+    public void LocalTuyaDevicesKeepTheirKeyAndServeThePowerCard()
+    {
+        var c = Load("""{ "pcPower": { "switch": "card1/switch_1" }, "tuyaLan": { "devices": [ { "id": " card1 ", "name": "PC", "key": "0123456789abcdef" }, { "id": "card1", "key": "fedcba9876543210" }, { "id": "x y" }, { "id": "short", "key": "123" } ] } }""");
+        Assert.Equal(["card1", "short"], c.TuyaLan.Devices.Select(d => d.Id));
+        Assert.Equal("0123456789abcdef", c.TuyaLan.KeyOf("card1/switch_1"));
+        Assert.Null(c.TuyaLan.KeyOf("short/switch_1"));
+        Assert.Null(c.TuyaLan.KeyOf("other/switch_1"));
+        Assert.Null(c.TuyaLan.KeyOf(null));
+
+        var settings = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("""{ "tuyaLan": { "devices": [ { "id": "card1", "key": "0123456789abcdef" } ] } }""")!;
+        SettingsSecrets.Redact(settings);
+        Assert.DoesNotContain("0123456789abcdef", settings.ToJsonString());
+        var proposed = new AgentConfig { TuyaLan = new() { Devices = [new() { Id = "card1" }, new() { Id = "new" }] } };
+        Assert.True(SettingsSecrets.Keep(proposed, c, "{}"));
+        Assert.Equal("0123456789abcdef", proposed.TuyaLan.Devices[0].Key);
+        Assert.Null(proposed.TuyaLan.Devices[1].Key);
+    }
+
     [Fact]
     public void UnreachableNightScreenIsOffByDefaultAndDelayIsClamped()
     {

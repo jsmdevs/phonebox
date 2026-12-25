@@ -152,6 +152,7 @@ public sealed class AgentConfig
     public TuyaConfig Tuya { get; set; } = new();
     /// <summary>Fork patch: the PC's power card in Smart Life (PC power widget and the PC-off screen).</summary>
     public PcPowerConfig PcPower { get; set; } = new();
+    public TuyaLanConfig TuyaLan { get; set; } = new(); // fork patch
     /// <summary>Fork patch: the air conditioner, room sensor and Hue lights widgets.</summary>
     public AirconConfig Aircon { get; set; } = new();
     public RoomSensorConfig RoomSensor { get; set; } = new();
@@ -327,8 +328,9 @@ public sealed class AgentConfig
         // conditions names its first trigger, which the phone draws an icon for
         rules = Rules.Select(r => new { r.Id, r.Name, r.Enabled, When = r.Leaves().FirstOrDefault()?.When ?? r.When, r.Then }),
         charge = new { Charge.Enabled, Charge.Min, Charge.Max, Charge.Reminders, Charge.ReminderAutoDismiss },
-        // fork patch: whether the phone can reach the PC's power card (the Tuya keys themselves come from /api/pcpower/link)
-        pcPower = new { configured = PcPower.Switch is not null && Tuya.AccessId is not null && Tuya.AccessSecret is not null, PcPower.Overlay, PcPower.Watch },
+        // fork patch: whether the phone can reach the PC's power card (the Tuya keys themselves come from /api/pcpower/link);
+        // local: over the home network, where asking often costs nothing
+        pcPower = new { configured = PcPower.Switch is not null && (TuyaLan.KeyOf(PcPower.Switch) is not null || Tuya.AccessId is not null && Tuya.AccessSecret is not null), local = TuyaLan.KeyOf(PcPower.Switch) is not null, PcPower.Overlay, PcPower.Watch },
         // OpenCode prompts: how long the Allow always button waits before it can be pressed (it saves a pattern)
         opencode = new { OpenCode.AlwaysCountdownSec },
         // the WorkBuddy switches as booleans: the phone's self-check card follows them, and ShowProgress is the
@@ -1685,8 +1687,8 @@ public sealed class RuleConfig : RuleCondition
 
 /// <summary>Charge guard: keep the phone's battery between Min and Max by switching its power supply.</summary>
 /// <summary>
-/// Fork patch: a Smart Life power card in the PC (shows up as a switch). The phone talks to Tuya Cloud itself, so it can
-/// turn the PC on while the agent is off; the agent only hands the phone the keys (GET /api/pcpower/link).
+/// Fork patch: a Smart Life power card in the PC (shows up as a switch). The phone talks to the card itself (on the home
+/// network when it is in <see cref="TuyaLanConfig"/>, else through Tuya Cloud), so it can turn the PC on while the agent is off; the agent only hands the phone the keys (GET /api/pcpower/link).
 /// </summary>
 public sealed class PcPowerConfig
 {
@@ -3018,6 +3020,7 @@ public sealed partial class ConfigStore(string path)
         c.Charge.Method = c.Charge.Method is "shortcuts" or "tuya" ? c.Charge.Method : "ha";
         c.Charge.TuyaSwitch = string.IsNullOrWhiteSpace(c.Charge.TuyaSwitch) ? null : c.Charge.TuyaSwitch.Trim();
         c.Tuya = TuyaConfig.Normalize(c.Tuya);
+        c.TuyaLan = TuyaLanConfig.Normalize(c.TuyaLan); // fork patch
         c.PcPower ??= new();
         c.Aircon = AirconConfig.Normalize(c.Aircon);
         c.RoomSensor = RoomSensorConfig.Normalize(c.RoomSensor);

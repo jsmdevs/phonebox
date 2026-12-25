@@ -1,16 +1,16 @@
 // Fork patch: the PC power widget and the PC-off screen. The PC has a power card that shows up in Smart Life; the phone
-// app reads and switches it over the Tuya Cloud API itself (PcPower.kt), so this works while the PC and its agent are
+// app reads and switches it itself (PcPower.kt), over the home network or the Tuya Cloud API, so this works while the PC and its agent are
 // off. The page never sees the Tuya keys: it asks the app for "state", "on" or "off" (bridge.pcPowerAsk) and the answer
 // comes back through window.onPcPower.
 //
 // While the agent answers, the PC is on and Tuya is not asked (its free plan counts calls); otherwise the card is asked
-// every 30 s while a widget or the PC-off screen is up, and every 4 s while a switch is under way. Turning the PC on or
+// every 30 s (5 s on the home network) while a widget or the PC-off screen is up, and every 4 s while a switch is under way. Turning the PC on or
 // off takes a press of HOLD_MS; "off" asks Windows to shut down (the card does that, like the Smart Life app).
 import { D, LOCALE, bridge, cfg, clockPeriod, fmtClock, h, haptic, online, t, toast, store } from '../main.js';
 import { W } from '../registry.js';
 
 const HOLD_MS = 1500, SWITCH_LIMIT_MS = 180_000, ASK_TIMEOUT_MS = 20_000;
-const POLL_IDLE_MS = 30_000, POLL_SWITCHING_MS = 4_000, POLL_AGENT_MS = 10 * 60_000;
+const POLL_IDLE_MS = 30_000, POLL_LOCAL_MS = 5_000, POLL_SWITCHING_MS = 4_000, POLL_AGENT_MS = 10 * 60_000;
 const OVERLAY_MS = 15_000, BOOT_LIMIT_MS = 180_000, NOCONN_SHOW_MS = 12_000;
 
 const native = () => !!(bridge && bridge.pcPowerAsk && bridge.pcPowerReady);
@@ -121,7 +121,7 @@ function schedule() {
     // Settings › PC power button › "Notice when the PC is turned on…" off: no regular asking, only during a switch
     // (an answer of 0 means "ask now": the PC just disconnected, or the PC-off screen opened)
     const watch = cfg.pcPower?.watch !== false;
-    const every = pending ? POLL_SWITCHING_MS : agentUp() ? (watch ? POLL_AGENT_MS : Infinity) : watch ? POLL_IDLE_MS : Infinity;
+    const every = pending ? POLL_SWITCHING_MS : agentUp() ? (watch ? POLL_AGENT_MS : Infinity) : watch ? (cfg.pcPower?.local ? POLL_LOCAL_MS : POLL_IDLE_MS) : Infinity;
     if (askNow || !card.at || Date.now() - card.at >= every) { askNow = false; ask(); }
     render();
   }, 1000);
@@ -219,6 +219,7 @@ function powerControl(box, big) {
         case 'stopping': return [t('panel.pcp.stopping'), t('panel.pcp.closingWindows'), t('panel.pcp.waitCard')];
         case 'starting': return [t('panel.pcp.starting'), t('panel.pcp.bootSent'), t('panel.pcp.waitCard')];
         case 'nc': return [t('panel.pcp.nc'), s.offline ? t('panel.pcp.cardOffline')
+          : cfg.pcPower?.local && card.error && !lastGood ? card.error
           : lastGood ? t('panel.pcp.lastKnown', { state: t(lastGood.on ? 'panel.pcp.on' : 'panel.pcp.off').toLowerCase(), time: timeOf(lastGood.at) }) : '', t('panel.pcp.retrying')];
         case 'unset': return [t('panel.pcp.unset'), t('panel.pcp.unsetHint'), ''];
         case 'noapp': return [t('panel.pcp.unset'), t('panel.pcp.noApp'), ''];

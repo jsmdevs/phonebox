@@ -1277,6 +1277,8 @@ app.MapPost("/api/tuya/devices", async (TuyaConfig body, TuyaCloud tuya) => Resu
 app.MapGet("/api/pcpower/link", (ConfigStore cfg) =>
 {
     var c = cfg.Get();
+    // a card on the home network needs only its local key; the cloud keys stay here
+    if (c.PcPower.Switch is { } card && c.TuyaLan.KeyOf(card) is { } key) return Results.Json(new { link = new { device = card, localKey = key } });
     return Results.Json(c.PcPower.Switch is { } sw && c.Tuya.AccessId is { } id && c.Tuya.AccessSecret is { } secret
         ? new { link = (object?)new { region = c.Tuya.Region, accessId = id, accessSecret = secret, device = sw } }
         : new { link = (object?)null });

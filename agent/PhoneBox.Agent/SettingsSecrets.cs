@@ -41,6 +41,10 @@ internal static class SettingsSecrets
         if (settings["claude"] is JsonObject claude && claude["remoteMachines"] is JsonArray machines)
             foreach (var m in machines)
                 if (m is JsonObject mo) mo.Remove("key");
+        // fork patch: each local Tuya device's key; its id stays, so a save without the key keeps it
+        if (settings["tuyaLan"] is JsonObject lanDevices && lanDevices["devices"] is JsonArray devices)
+            foreach (var d in devices)
+                if (d is JsonObject dev) dev.Remove("key");
         // each IP camera's address, which usually carries its user:password@; its id stays, so a save without it keeps it
         if (settings["cameras"] is JsonObject cameras && cameras["sources"] is JsonArray sources)
             foreach (var c in sources)
@@ -71,6 +75,11 @@ internal static class SettingsSecrets
             foreach (var m in machines)
                 if (m is not null && m.Key is null && oldMachines.FirstOrDefault(o => o.Id.Length > 0 && o.Id == m.Id) is { } old)
                     m.Key = Or(m.Key, old.Key);
+        // fork patch: a local Tuya device sent without its key keeps the stored key of the same id
+        if (proposed.TuyaLan?.Devices is { } devices && stored.TuyaLan?.Devices is { } oldDevices)
+            foreach (var d in devices)
+                if (d is not null && d.Key is null && oldDevices.FirstOrDefault(o => o.Id == d.Id?.Trim()) is { } old)
+                    d.Key = Or(d.Key, old.Key);
         if (proposed.HomeAssistant is { } ha && stored.HomeAssistant is { } oldHa)
             ha.Token = Or(ha.Token, oldHa.Token, SameAddress(ha.Url, oldHa.Url));
         if (proposed.Obs is { } obs && stored.Obs is { } oldObs)
