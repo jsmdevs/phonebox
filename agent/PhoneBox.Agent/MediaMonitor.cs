@@ -7,6 +7,9 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log, ConfigStore? config 
 {
     private readonly MediaServiceLookup _service = new(log); // fork: the streaming service's logo on Now playing
 
+    /// <summary>Fork: the apps met so far, for Settings to offer while they are closed too.</summary>
+    internal MediaSources Sources { get; } = new();
+
     private GlobalSystemMediaTransportControlsSessionManager? _mgr;
     private volatile MediaSnapshot? _snap;
     private readonly MediaArtworkCache _art = new();
@@ -154,6 +157,7 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log, ConfigStore? config 
 
     private async Task PollCore(CancellationToken ct)
     {
+        Sources.Note(Players()); // fork: also the apps that don't count, so they stay on offer
         var s = Shown();
         Observe(s);
         if (s is null) { _snap = null; _control = null; _art.Clear(); return; }

@@ -278,7 +278,7 @@ public sealed class MediaMonitor : BackgroundService
                 var appName = _macAppName.Length > 0 ? _macAppName : snap.App;
                 // offered by the name the Mac shows: the AppleScript reading, when Now Playing has none, knows the app by
                 // that name only (no bundle id), so a choice by name holds for both readings
-                if (OperatingSystem.IsMacOS()) _macSeen = (appName, appName);
+                if (OperatingSystem.IsMacOS()) { _macSeen = (appName, appName); Sources.Note([(appName, appName)]); }
                 if (!MediaApps.Counts(_config?.Get().MediaApps, [key, appName, snap.App])) { snap = null; art = ""; leftOut = true; }
             }
             // a reading that failed again found nothing out: what the last one knew stands
@@ -334,6 +334,7 @@ public sealed class MediaMonitor : BackgroundService
                 else if (Art is null || Art.Mime != loaded.Mime || !Art.Bytes.AsSpan().SequenceEqual(loaded.Bytes)) { Art = loaded; _artId++; }
             }
             _shown = new(snap with { ArtId = Art is null ? 0 : _artId, SampledAt = sampledAt }, _readPlayer, Art);
+            if (OperatingSystem.IsLinux() && MediaApps.BaseKey(_readPlayer) is { Length: > 0 } met) Sources.Note([(met, PlayerApp(met))]); // fork
         }
         finally
         {
@@ -590,6 +591,9 @@ public sealed class MediaMonitor : BackgroundService
         }
         return string.Join('\n', kept);
     }
+
+    /// <summary>Fork: the apps met so far, for Settings to offer while they are closed too.</summary>
+    internal MediaSources Sources { get; } = new();
 
     /// <summary>The players this computer has now, for Settings to offer (GET /api/media-apps, local only).</summary>
     public IReadOnlyList<(string Key, string Name)> Players()

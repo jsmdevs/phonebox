@@ -1048,13 +1048,15 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
           <label for="mediaAppsMode" data-new="up:mediaApps" data-i18n="s.mediaApps.mode">Apps on this computer</label>
           <select id="mediaAppsMode">
             <option value="all" data-i18n="s.mediaApps.modeAll">Every app</option>
-            <option value="only" data-i18n="s.mediaApps.modeOnly">Only the apps checked below</option>
-            <option value="except" data-i18n="s.mediaApps.modeExcept">Every app but the ones checked below</option>
+            <option value="only" data-i18n="s.mediaSources.modeOnly">Only the sources switched on below</option>
+            <option value="except" data-i18n="s.mediaSources.modeExcept">Every app but the sources switched off below</option>
           </select>
         </div>
+        <!-- fork: every app met so far, open or not, each with a switch: on = Now playing takes it -->
+        <div style="margin:4px 0 8px"><b id="mediaSourcesTitle" data-new="fork:mediaSources" data-i18n="s.mediaSources.title">Sources heard so far</b></div>
+        <div id="mediaAppsList" style="margin-bottom:8px"></div>
+        <p class="hint" id="mediaAppsNone" hidden data-i18n="s.mediaApps.none">No app is playing on this computer now. Start one, or add it by name.</p>
         <div id="mediaAppsChoose" hidden>
-          <div id="mediaAppsList" style="margin-bottom:8px"></div>
-          <p class="hint" id="mediaAppsNone" hidden data-i18n="s.mediaApps.none">No app is playing on this computer now. Start one, or add it by name.</p>
           <div class="row" style="flex-wrap:nowrap">
             <input type="text" id="mediaAppsName" maxlength="200" spellcheck="false" autocomplete="off" style="flex:1" data-i18n-placeholder="s.mediaApps.addPlaceholder" placeholder="An app that isn't playing now, e.g. Spotify">
             <button class="btn sm" id="mediaAppsAdd" data-i18n="s.mediaApps.add">Add</button>
@@ -8463,15 +8465,24 @@ function renderMediaApps() {
   const mode = mediaAppsMode(m);
   $('mediaAppsMode').value = mode;
   $('mediaAppsChoose').hidden = mode === 'all';
-  // the apps running now, then the chosen ones that aren't: each a box, checked while it is listed
-  const rows = mediaAppsSeen.map((p) => ({ key: p.key, label: p.name && !sameApp(p.name, p.key) ? `${p.name} (${p.key})` : p.key, names: [p.key, p.name] }));
+  // fork: the apps open now, the ones met before, then the chosen ones that were never met: each a switch, on while Now
+  // playing takes it. Switching one off among "every app" turns the choice into "every app but"; the last one back on undoes it.
+  const rows = mediaAppsSeen.map((p) => ({ ...p, label: p.name || p.key, names: [p.key, p.name] }));
   for (const a of m.apps) if (!rows.some((r) => r.names.some((n) => sameApp(n, a)))) rows.push({ key: a, label: a, names: [a] });
   const listed = (r) => m.apps.some((a) => r.names.some((n) => sameApp(n, a)));
-  $('mediaAppsList').replaceChildren(...rows.map((r) => h('label', { class: 'check', style: { display: 'flex', marginBottom: '6px' } },
-    h('input', { type: 'checkbox', checked: listed(r), disabled: !listed(r) && m.apps.length >= MEDIA_APPS_MAX, onchange: (e) => {
-      if (e.target.checked) { if (m.apps.length < MEDIA_APPS_MAX) m.apps.push(r.key); } else m.apps = m.apps.filter((a) => !r.names.some((n) => sameApp(n, a)));
+  const every = mode === 'all' || !m.apps.length; // "only" with none listed counts every app, as in the agent
+  const full = (r) => !every && !listed(r) && m.apps.length >= MEDIA_APPS_MAX;
+  const when = (r) => r.now ? t('s.mediaSources.now') : r.last ? t('s.mediaSources.last', { date: new Date(r.last).toLocaleDateString() }) : '';
+  $('mediaAppsList').replaceChildren(...rows.map((r) => h('div', { class: 'row', style: { gap: '10px', marginBottom: '8px', flexWrap: 'nowrap' } },
+    h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'aria-label': r.label, checked: every || listed(r) === (mode === 'only'), disabled: full(r), onchange: (e) => {
+      const on = e.target.checked;
+      if (every) { m.mode = 'except'; m.apps = on ? [] : [r.key]; }
+      else if (on === (mode === 'only')) m.apps.push(r.key);
+      else m.apps = m.apps.filter((a) => !r.names.some((n) => sameApp(n, a)));
+      if (mediaAppsMode(m) === 'except' && !m.apps.length) m.mode = 'all';
       renderMediaApps(); changed();
-    } }), r.label)));
+    } }), h('span')),
+    h('span', { title: r.key }, r.label), h('span', { class: 'hint', style: { marginInlineStart: 'auto' } }, when(r)))));
   $('mediaAppsNone').hidden = rows.length > 0;
   $('mediaAppsEmpty').hidden = !(mode === 'only' && m.apps.length === 0);
   $('mediaAppsFull').hidden = m.apps.length < MEDIA_APPS_MAX;
@@ -8480,14 +8491,14 @@ function renderMediaApps() {
 function loadMediaApps() {
   fetch('/api/media-apps').then((r) => r.ok ? r.json() : null).then((d) => {
     const seen = (Array.isArray(d?.apps) ? d.apps : []).filter((p) => p && typeof p.key === 'string' && p.key.trim())
-      .map((p) => ({ key: p.key.trim(), name: typeof p.name === 'string' ? p.name.trim() : '' }));
+      .map((p) => ({ key: p.key.trim(), name: typeof p.name === 'string' ? p.name.trim() : '', now: p.now !== false, last: Number(p.last) || 0 }));
     if (JSON.stringify(seen) === JSON.stringify(mediaAppsSeen)) return; // drawn again only when it changed: a box keeps its focus
     mediaAppsSeen = seen;
     renderMediaApps();
   }).catch(() => {});
 }
 // an app started while the choice is open shows up in it: asked again every few seconds while the list is on screen
-setInterval(() => { if (!document.hidden && $('mediaAppsChoose').offsetParent !== null) loadMediaApps(); }, 5000);
+setInterval(() => { if (!document.hidden && $('mediaArtworkCard').offsetParent !== null) loadMediaApps(); }, 5000);
 $('mediaAppsMode').onchange = (e) => {
   mediaAppsCfg().mode = e.target.value;
   if (e.target.value !== 'all') loadMediaApps(); // the apps playing now, as the choice opens
@@ -14176,7 +14187,7 @@ $('mcPlaying')?.addEventListener('click', async () => {
 if ($('musicCacheCard')) loadMusicCache();
 
 // Fork: a widget option the fork added gets the pill next to its name in the widget inspector until it is changed once.
-const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'lyrics.background', 'lyrics.backgroundColor', 'lyrics.backgroundPicture', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.minGeniusChars', 'songinfo.aiInstructions', 'songinfo.scrollSpeed', 'songinfo.loop']);
+const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'media.showArt', 'media.showTitle', 'media.showArtist', 'media.showAlbum', 'media.showSource', 'media.showProgress', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'lyrics.background', 'lyrics.backgroundColor', 'lyrics.backgroundPicture', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.minGeniusChars', 'songinfo.aiInstructions', 'songinfo.scrollSpeed', 'songinfo.loop']);
 const forkOptionId = (w, o) => `fork:w:${w.type}.${o.key}`;
 function forkOptionLabel(w, o, label) {
   if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`)) return label;

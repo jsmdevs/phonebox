@@ -13,18 +13,53 @@ async function openCard(page, mediaApps) {
   await expect(page.locator('#mediaArtworkCard')).toBeVisible();
 }
 
-test('the apps playing now are offered, and checking one lists it by its key', async ({ page }) => {
+// fork: every app met so far is listed with a switch, on while Now playing takes it, instead of upstream's checkboxes
+const flip = (page, i) => page.locator('#mediaAppsList label.switch').nth(i).click();
+
+test('each source has a switch: off leaves it out, back on takes it again', async ({ page }) => {
   await openCard(page);
   await expect(page.locator('#mediaAppsMode')).toHaveValue('all');
   await expect(page.locator('#mediaAppsChoose')).toBeHidden();
-  await page.selectOption('#mediaAppsMode', 'except');
   const boxes = page.locator('#mediaAppsList input[type=checkbox]');
   await expect(boxes).toHaveCount(2);
-  await expect(page.locator('#mediaAppsList')).toContainText('Spotify (Spotify.exe)');
-  await boxes.first().check();
+  await expect(page.locator('#mediaAppsList')).toContainText('Spotify');
+  await expect(boxes.first()).toBeChecked();
+  await flip(page, 0);
   expect(await page.evaluate(() => cfg.mediaApps)).toEqual({ mode: 'except', apps: ['Spotify.exe'] });
-  await boxes.first().uncheck();
-  expect(await page.evaluate(() => cfg.mediaApps.apps)).toEqual([]);
+  await expect(page.locator('#mediaAppsMode')).toHaveValue('except');
+  await expect(boxes.first()).not.toBeChecked();
+  await expect(boxes.nth(1)).toBeChecked();
+  await flip(page, 0);
+  expect(await page.evaluate(() => cfg.mediaApps)).toEqual({ mode: 'all', apps: [] });
+  await expect(boxes.first()).toBeChecked();
+});
+
+test('with "only", a switch puts its source on the list and takes it off', async ({ page }) => {
+  await openCard(page, { mode: 'only', apps: ['chrome'] });
+  const boxes = page.locator('#mediaAppsList input[type=checkbox]');
+  await expect(boxes).toHaveCount(2);
+  await expect(boxes.nth(0)).not.toBeChecked();
+  await expect(boxes.nth(1)).toBeChecked();
+  await flip(page, 0);
+  expect(await page.evaluate(() => cfg.mediaApps.apps)).toEqual(['chrome', 'Spotify.exe']);
+  await flip(page, 1);
+  expect(await page.evaluate(() => cfg.mediaApps)).toEqual({ mode: 'only', apps: ['Spotify.exe'] });
+});
+
+test('a source that is closed stays in the list, with the day it was last seen', async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(window, 'fetch')?.value;
+    let real = own;
+    const wrap = (f) => (url, init) => String(url).endsWith('/api/media/apps')
+      ? Promise.resolve(new Response(JSON.stringify({ apps: [{ key: 'chrome', name: 'Chrome', now: true }, { key: 'Spotify.exe', name: 'Spotify', now: false, last: 1798000000000 }] }), { headers: { 'Content-Type': 'application/json' } }))
+      : f.call(window, url, init);
+    Object.defineProperty(window, 'fetch', { configurable: true, get: () => wrap(real), set: (f) => { real = f; } });
+  });
+  await openCard(page);
+  const rows = page.locator('#mediaAppsList .row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('open now');
+  await expect(rows.nth(1)).toContainText('last seen on');
 });
 
 test('"only" with nothing checked says every app counts, and an app can be added by name', async ({ page }) => {
