@@ -135,11 +135,14 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             // not look like an edge when the rules come back — the row then stands finished, a first
             // sight, and first sights never fire
             _turns.Clear();
+            ObserveGames(); // a game opened during the pause must not act when it ends
+            _gameOpened = null;
             return;
         }
 
         var now = Ticks();
         ObserveTurns();
+        ObserveGames();
         var clock = DateTime.Now;
         var active = new List<string>();
         foreach (var (key, rule) in keys)
@@ -271,7 +274,7 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             detail = string.Join(", ", matches.Select(e => e.Name));
             subjects = null;
         }
-        else if (c.When == "session-ended")
+        else if (c.When is "session-ended" or "game-opened")
         {
             // a turn's end is an event like a Discord one: it acts the pass it happens,
             // waiting out no sustain (the edge holds this pass only). The pulse rides on
@@ -430,6 +433,14 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
     private IReadOnlyList<TurnEnd> _turnEnds = [];
     private long _turnSeq;
 
+    // fork patch, "a game opens": like a turn's end, an event of one pass, numbered with the same sequence
+    private readonly GameOpenings _games = new();
+    private (GameOpenings.Opened Game, long Seq)? _gameOpened;
+
+    private void ObserveGames() =>
+        _gameOpened = _games.Observe(push.Get(GameOpenings.Key), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Ticks()) is { } game
+            ? (game, ++_turnSeq) : null;
+
     /// <summary>Watches the session rows once a pass, before any condition reads them.</summary>
     private void ObserveTurns()
     {
@@ -577,6 +588,13 @@ public sealed class RuleEngine(ConfigStore config, PushStore push, SessionMonito
             }
             case "session-ended":
                 return SessionEnded(st, names, out subjects);
+            case "game-opened": // fork patch: once, on the pass a game opens
+            {
+                var g = _gameOpened;
+                var ok = g is { } open && open.Seq > st.TurnSeq && (names.Length == 0 || names.Any(n =>
+                    open.Game.Name.Contains(n, StringComparison.OrdinalIgnoreCase) || open.Game.Exe.Contains(n, StringComparison.OrdinalIgnoreCase)));
+                return ok ? (true, g!.Value.Game.Name) : (false, "");
+            }
             case "media-playing":
             {
                 var m = media.Snapshot();
