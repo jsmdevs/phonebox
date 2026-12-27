@@ -251,7 +251,7 @@ export let aodOn = !PREVIEW && store.get('aod', false) === true;
 let aodExitTimer = 0;
 let wearFlip = { x: false, y: false }; // OLED rest (fork patch): the widgets mirrored left-right / top-bottom
 let restPhase = null;             // OLED rest: null, { warn, until, total } while the card counts down, { rest, start, until } while resting
-let nightQuiet = false;           // it is on for the night or a dark room, so no sounds (the PC-idle clock keeps them)
+export let nightQuiet = false;           // it is on for the night or a dark room, so no sounds (the PC-idle clock keeps them)
 export let evSeq = null;          // last event seq the agent reported in a state (notifications, page switches…)
 let evReplay = false;             // the agent restarted: the next poll replays the events it kept (from 0)
 let evGen = 0;                    // bumped when a restart arms evReplay, so an answer already in flight cannot disarm a newer one
@@ -5831,7 +5831,7 @@ export function setNight(on, quiet = on) {
   refreshBatteryReminder?.();
   if (!on) setTorch(false); // the flashlight belongs to the night screen and never outlasts it
   applyBrightness(true);
-  if (on) { invalidateMediaFlight(); stopNotifyVoice(); closeFolder(); }
+  if (on) { invalidateMediaFlight(); if (quiet) stopNotifyVoice(); closeFolder(); }
   else watchMedia(true);
   watchOtherPcs(); // the other computers are not asked while the night screen is up
 }
