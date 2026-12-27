@@ -632,6 +632,7 @@ public sealed class ConfigLoadTests : IDisposable
         ["DisplayConfig.ProximityWake"] = "the phone's screen",
         ["DisplayConfig.ShowSeconds"] = "the panel's look",
         ["DisplayConfig.TouchVibration"] = "the phone's feedback", // fork patch
+        ["LyricsConfig.Plus"] = "one more lyrics source, only for a widget whose lookup the user turned on", // fork patch
         ["PcPowerConfig.Overlay"] = "the panel's look while the PC is off", // fork patch
         ["PcPowerConfig.Watch"] = "how often the phone reads the PC's power card", // fork patch
         ["DisplayConfig.Vibrate"] = "the phone's feedback",

@@ -8,9 +8,9 @@ namespace PhoneBox.Agent;
 /// <summary>What the Synced lyrics widget shows for the track playing now.</summary>
 /// <param name="Status">ok, notfound, idle (nothing playing), off (the asking widget's lookup is turned off) or error.</param>
 /// <param name="Source">"file" for the user's own .lrc file (<see cref="LyricsFiles"/>), "server" for their own LRCLIB-compatible
-/// server (<see cref="LyricsConfig.Server"/>), null for LRCLIB.</param>
+/// server (<see cref="LyricsConfig.Server"/>), "lyricsplus" for LyricsPlus (fork), null for LRCLIB.</param>
 /// <param name="Synced">LRC text ("[mm:ss.xx] line") when LRCLIB has timed lyrics; the phone follows the position with it.</param>
-/// <param name="Words">When the words of the timed lines are sung, where the user's own file says so; null otherwise.</param>
+/// <param name="Words">When the words of the timed lines are sung, where the user's own file, LyricsPlus or LRCLIB says so; null otherwise.</param>
 public sealed record LyricsResult(string Status, string? Title = null, string? Artist = null, string? Synced = null,
     string? Plain = null, bool Instrumental = false, string? Source = null, IReadOnlyList<LyricWords>? Words = null);
 
@@ -56,7 +56,8 @@ public sealed partial class LyricsService : IDisposable
     // per server, after a failure: how many in a row, and no request before this (clock ms)
     private readonly Dictionary<string, (int Failures, long QuietUntil)> _pauses = [];
 
-    public LyricsService(ConfigStore config, ILogger<LyricsService> log, HttpMessageHandler? handler = null, Func<long>? clock = null)
+    public LyricsService(ConfigStore config, ILogger<LyricsService> log, HttpMessageHandler? handler = null, Func<long>? clock = null,
+        HttpMessageHandler? plusHandler = null) // fork: LyricsPlus (LyricsWords.cs); tests that give only a handler never ask it
     {
         _config = config;
         _log = log;
@@ -73,6 +74,15 @@ public sealed partial class LyricsService : IDisposable
         };
         // LRCLIB asks clients to say who they are
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/ersinkoc/phonebox)");
+        if (handler is null || plusHandler is not null)
+        {
+            _plus = new HttpClient(plusHandler ?? new SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(10), AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All,
+            })
+            { Timeout = PlusTimeout, MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+            _plus.DefaultRequestHeaders.UserAgent.ParseAdd($"PhoneBox/{AppPaths.Version} (+https://github.com/ersinkoc/phonebox)");
+        }
     }
 
     /// <summary>
@@ -116,6 +126,8 @@ public sealed partial class LyricsService : IDisposable
         if (ServerOf(_config.Get().Lyrics.Server) is not { } server) return new LyricsResult("error", title, artist);
         var seconds = media.DurMs > 0 ? (int)Math.Round(media.DurMs / 1000.0) : 0;
         var key = KeyOf(server, title, artist, album, seconds, combined);
+        var plus = WantsPlus(deviceId, widget, server); // fork: this widget lights the words, so LyricsPlus is asked too
+        if (plus) key += "\n+plus";
         Task<LyricsResult> task;
         lock (_gate)
         {
@@ -127,7 +139,7 @@ public sealed partial class LyricsService : IDisposable
             // its answer cached (LookUp caches before it completes), and that answer has expired since: start a new one.
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => LookUp(server, title, artist, album, seconds, combined));
+                running = Task.Run(() => plus ? LookUpWithPlus(key, server, title, artist, album, seconds, combined) : LookUp(server, title, artist, album, seconds, combined));
                 _pending[key] = running;
                 // forgotten once it is done (only this lookup: a newer one for the same song stays)
                 _ = running.ContinueWith(done =>
@@ -240,7 +252,12 @@ public sealed partial class LyricsService : IDisposable
 
     private LyricsResult Remember(string server, string title, string artist, string album, int seconds, LyricsResult result, long keep, string? combined = null)
     {
-        var key = KeyOf(server, title, artist, album, seconds, combined);
+        Store(KeyOf(server, title, artist, album, seconds, combined), result, keep);
+        return result;
+    }
+
+    private void Store(string key, LyricsResult result, long keep)
+    {
         lock (_gate)
         {
             var now = _clock();
@@ -250,7 +267,6 @@ public sealed partial class LyricsService : IDisposable
                     _cache.Remove(old);
             _cache[key] = (result, now + keep);
         }
-        return result;
     }
 
     private async Task<LyricsResult> Fetch(string server, string title, string artist, string album, int seconds, string? combined, StrongBox<bool> failed)
@@ -428,6 +444,7 @@ public sealed partial class LyricsService : IDisposable
             .OrderByDescending(x => Same(x.Entry))
             .ThenByDescending(x => x.Result!.Synced is not null)
             .ThenBy(x => seconds > 0 ? x.Off : 0)
+            .ThenByDescending(x => x.Result!.Words is not null) // fork: of equals, the one whose words are timed
             .Select(x => x.Result)
             .FirstOrDefault();
         return Pick(5) ?? (wide ? Pick(20) : null);
@@ -443,7 +460,8 @@ public sealed partial class LyricsService : IDisposable
         var synced = Text(e, "syncedLyrics");
         var plain = Text(e, "plainLyrics");
         if (!instrumental && synced is null && plain is null) return null;
-        return new LyricsResult("ok", Synced: synced, Plain: plain, Instrumental: instrumental);
+        return new LyricsResult("ok", Synced: synced, Plain: plain, Instrumental: instrumental,
+            Words: FileWords(Text(e, "lyricsfile"), synced)); // fork: the word times LRCLIB has for some songs
     }
 
     /// <summary>
@@ -494,7 +512,7 @@ public sealed partial class LyricsService : IDisposable
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose() { _http.Dispose(); _plus?.Dispose(); }
 }
 
 /// <summary>A lookup that reached a back-off started by another one (LRCLIB is left alone for <see cref="LeftMs"/>).</summary>
