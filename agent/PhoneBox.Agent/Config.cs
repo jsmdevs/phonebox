@@ -1885,7 +1885,7 @@ public sealed class RuleConfig : RuleCondition
     [JsonIgnore]
     public string? LoadProblem { get; set; }
 
-    public static readonly string[] Triggers = ["session-waiting", "session-busy", "session-ended", "media-playing", "media-title", "process-running", "app-in-front", "title-in-front", "url-in-front", "mic-in-use", "camera-in-use", "obs-live", "calendar-event", "calendar-soon",
+    public static readonly string[] Triggers = ["session-waiting", "session-busy", "session-ended", "game-opened", "media-playing", "media-title", "process-running", "app-in-front", "title-in-front", "url-in-front", "mic-in-use", "camera-in-use", "obs-live", "calendar-event", "calendar-soon",
         "cpu-above", "cpu-temp-above", "phone-battery-temp-above", "phone-battery-below", "phone-battery-above", "idle", "time", "push", "quota-above", "quota-below", "quota-error", "quota-stale", "review-requested", "ci-failed", "battery-low", "ping-high", "website-down", "trello-due", "mail-unread", "mail-from", "always", "discord-joined", "discord-left"];
     public static readonly string[] Actions = ["goto", "notify", "push", "shortcut", "night"];
     /// <summary>The actions that happen on a phone, so they can run on chosen ones.</summary>
@@ -3679,6 +3679,14 @@ public sealed partial class ConfigStore(string path)
             // a turn-end rule acts once, like "Run once", never "while active"
             if (r.Then != "notify" && r.WhileActive)
                 return $"Rule '{name}': a turn's end acts once and cannot hold a value or a switch while active";
+        }
+        if (r.Uses("game-opened")) // fork patch: an event of one pass, with the limits of a turn's end
+        {
+            static bool NegatedOpen(RuleCondition c) =>
+                (c.Not && c.Uses("game-opened")) || (c.IsGroup && c.Conditions?.Any(x => x is not null && NegatedOpen(x)) == true);
+            if (r.ForSec > 0 || r.Then == "night") return $"Rule '{name}': a game opening acts at once and cannot use forSec or night";
+            if (NegatedOpen(r)) return $"Rule '{name}': a game opening cannot be negated";
+            if (r.Then != "notify" && r.WhileActive) return $"Rule '{name}': a game opening acts once and cannot hold a page, a value or a switch while active";
         }
         if (!r.HasDiscordEvent()) return null;
         if (r.ForSec > 0 || r.Then == "night")

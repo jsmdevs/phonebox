@@ -8751,6 +8751,7 @@ const TRIGGERS = {
   'session-waiting': { label: 'an AI session needs me', match: 'any project (or: api|docs, codex)' },
   'session-busy': { label: 'an AI session is working', match: 'any project (or: api|docs, codex)' },
   'session-ended': { labelKey: 's.r.sn.c.session-ended', matchKey: 's.r.endedMatch' },
+  'game-opened': { labelKey: 's.r.sn.c.game-opened', matchKey: 's.r.gameMatch' }, // fork patch
   'media-playing': { label: 'music or video plays', match: 'any app (or: Spotify|Music)' },
   'media-title': { labelKey: 's.r.sn.c.media-title', matchKey: 's.r.mediaTitleMatch' },
   'process-running': { label: 'an app is running', match: 'zoom|Teams|obs64' },
@@ -8793,6 +8794,7 @@ const PRIORITIES = { 2: 'low', 5: 'normal', 8: 'high' };
 const pageId = (...ids) => ids.find((id) => cfg.pages.some((p) => p.id === id)) || cfg.pages[0]?.id || '';
 const RULE_PRESETS = [
   ['✳️ Claude needs me → AI page', () => ({ name: 'Claude needs me', when: 'session-waiting', then: 'goto', page: pageId('ai', 'work'), whileActive: true })],
+  ['s.r.gamePreset', () => ({ name: t('s.r.sn.c.game-opened'), when: 'game-opened', then: 'goto', page: cfg.pages.find((p) => /^(games|juegos)$/i.test(p.title || ''))?.id || pageId('games'), whileActive: false })], // fork patch
   ['🎵 Music plays → music page', () => ({ name: 'Music', when: 'media-playing', match: 'Spotify', then: 'goto', page: pageId('music', 'home'), whileActive: true })],
   ['🔴 On air while the mic is on', () => ({ name: 'On air', when: 'mic-in-use', then: 'notify', text: '{detail} is using the microphone', level: 'warn', whileActive: false })],
   ['📆 In a meeting → on air', () => ({ name: 'In a meeting', when: 'calendar-event', then: 'push', key: 'onair', pushValue: '{detail}', whileActive: true })],
@@ -8811,12 +8813,21 @@ const RULE_PRESETS = [
 ];
 let activeRules = [];
 
+// Fork: the game rule's preset is marked as new for as long as a new widget is, from the first time the rules are open here.
+function gameRuleNew() {
+  try {
+    const key = 'pb-new-rule-game', at = +localStorage.getItem(key);
+    if (!at && location.hash.startsWith('#rules')) localStorage.setItem(key, String(Date.now()));
+    return !at || Date.now() - at < NEW_WIDGET_DAYS * 86400000;
+  } catch (_) { return false; }
+}
+
 function renderRules() {
   cfg.rules ??= []; cfg.calendars ??= []; cfg.feeds ??= []; cfg.cameras ??= { ffmpeg: '', sources: [] }; cfg.lyrics ??= { folder: '', server: '' }; cfg.photos ??= { source: 'folder', folder: '', subfolders: true, immichUrl: '', immichKey: '', immichAlbum: '', immichAlbumName: '' }; cfg.console ??= { profiles: [] }; cfg.phones ??= []; cfg.homeAssistant ??= {}; cfg.mqtt ??= { enabled: false, port: 1883, transport: 'tcp', webSocketPath: '/mqtt', keepAliveSec: 60, cleanSession: true, subscriptions: [], actions: [] }; cfg.obs ??= { enabled: false, url: 'ws://127.0.0.1:4455' }; cfg.phoneMic ??= { enabled: false, source: 'mic-camcorder', endpoint: 'CABLE Input', latencyMs: 50, maxBufferMs: 150, gain: 1, serverPath: null, startMuted: false, bluetooth: false }; cfg.discord ??= { enabled: false }; cfg.steam ??= { enabled: false };
   $('rulePresets').replaceChildren(...RULE_PRESETS.map(([label, make]) => h('button', { class: 'btn', onclick: () => {
     cfg.rules.push({ id: '', enabled: true, ...make() });
     renderRules(); changed();
-  } }, rich(tl(label)))));
+  } }, rich(label.startsWith('s.r.') ? t(label) : tl(label)), label === 's.r.gamePreset' && gameRuleNew() ? newPill('fork') : null)));
   rulePhonesShown = rulePhonesKey();
   const list = $('ruleList');
   if (!cfg.rules.length) { list.replaceChildren(h('p', { class: 'hint' }, t('s.r.noRules'))); return; }
@@ -8852,11 +8863,13 @@ function ruleReleaseProblem(c) {
 }
 
 const ruleHold = (r) => r.holdSec || (hasDiscordEvent(r) ? 30 : 0);
+// fork patch: a turn's end and a game opening are events of one moment, with the same limits
+const ruleActsOnce = (c) => ruleUses(c, 'session-ended') || ruleUses(c, 'game-opened');
 const hasDiscordEvent = (c) => ruleUses(c, 'discord-joined') || ruleUses(c, 'discord-left');
 function ruleCard(r, i) {
   // a turn's end is an event like a Discord one: it acts at once, so no "for" wait and no night
   // screen (the agent refuses a rule that has either)
-  const pulse = hasDiscordEvent(r) || ruleUses(r, 'session-ended');
+  const pulse = hasDiscordEvent(r) || ruleActsOnce(r);
   const { night, ...instantActions } = ACTIONS;
   const set = (k, v, rerender = false) => { r[k] = v; changed(); if (rerender) renderRules(); };
   const sel = (value, options, onchange) => h('select', { onchange: (e) => onchange(e.target.value) },
@@ -8908,19 +8921,19 @@ function ruleCard(r, i) {
     return cond;
   };
   // a turn's end cannot be negated: the agent refuses the rule, so the editor hides the box
-  const notBox = (c) => hasDiscordEvent(c) || ruleUses(c, 'session-ended') ? null : h('label', { class: 'check rnot', title: t('s.r.notHint') },
+  const notBox = (c) => hasDiscordEvent(c) || ruleActsOnce(c) ? null : h('label', { class: 'check rnot', title: t('s.r.notHint') },
     h('input', { type: 'checkbox', checked: c.not === true, onchange: (e) => { if (e.target.checked) c.not = true; else delete c.not; changed(); } }), t('s.r.not'));
   // a condition this system cannot read is offered only where a rule already has it
   const triggersFor = (c) => Object.fromEntries(Object.entries(TRIGGERS).filter(([k, v]) => !v.os || v.os === osName || k === c.when));
   const trigSel = (c) => sel(c.when, triggersFor(c), (v) => { c.match = null; c.value = null; c.releaseArg = null; c.when = v;
-    if (v === 'session-ended') {
+    if (v === 'session-ended' || v === 'game-opened') {
     r.forSec = 0;
     r.whileActive = false;   // a turn's end acts once: no held value or switch to release
     if (r.then === 'night') r.then = 'notify';
   }
-  if (hasDiscordEvent(r) || ruleUses(r, 'session-ended')) {
+  if (hasDiscordEvent(r) || ruleActsOnce(r)) {
       const clearNot = (x) => {
-        if (hasDiscordEvent(x) || ruleUses(x, 'session-ended')) delete x.not;
+        if (hasDiscordEvent(x) || ruleActsOnce(x)) delete x.not;
         if (isRuleGroup(x)) (x.conditions || []).forEach(clearNot);
       };
       clearNot(r);
@@ -9028,7 +9041,7 @@ function ruleCard(r, i) {
     h('div', { class: 'line' }, h('b', {}, t('s.r.then')), sel(r.then, pulse ? instantActions : ACTIONS, (v) => { if (v === 'goto' && !cfg.pages.some((p) => p.id === r.page)) r.page = cfg.pages[0]?.id || null; set('then', v, true); }), ...act),
     r.then === 'night' ? h('span', { class: 'hint' }, t('s.r.onlyWhileNight')) : null,
     r.then === 'night' ? r.phones?.length ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: r.screenOff === true, onchange: (e) => set('screenOff', e.target.checked || undefined) }), t('s.r.screenOff')) :
-      r.then !== 'notify' && !ruleUses(r, 'session-ended') ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: r.whileActive !== false, onchange: (e) => set('whileActive', e.target.checked, pulse && r.then === 'push') }),
+      r.then !== 'notify' && !ruleActsOnce(r) ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: r.whileActive !== false, onchange: (e) => set('whileActive', e.target.checked, pulse && r.then === 'push') }),
         r.then === 'goto' ? t('s.r.onlyWhileGoto') : r.then === 'shortcut' ? t('s.r.onlyWhileShortcut') : t('s.r.onlyWhileValue')) : null,
     sentence,
     opts);
@@ -9076,7 +9089,7 @@ function ruleConditionSentence(c) {
 function ruleSentence(r) {
   const sn = (k, v) => t('s.r.sn.' + k, v);
   const group = isRuleGroup(r);
-  const forSec = hasDiscordEvent(r) || ruleUses(r, 'session-ended') ? 0 : r.forSec > 0 ? r.forSec : (ruleUses(r, 'cpu-above') || ruleUses(r, 'cpu-temp-above') ? 15 : 0);
+  const forSec = hasDiscordEvent(r) || ruleActsOnce(r) ? 0 : r.forSec > 0 ? r.forSec : (ruleUses(r, 'cpu-above') || ruleUses(r, 'cpu-temp-above') ? 15 : 0);
   let when = ruleConditionSentence(r);
   if (forSec) when = sn('for', { c: group ? `(${when})` : when, n: forSec });
   const page = plain(pageTitle(cfg.pages.find((p) => p.id === r.page))) || '…';
@@ -9089,7 +9102,7 @@ function ruleSentence(r) {
     night: () => sn(r.screenOff === true && !r.phones?.length ? 'then.nightOff' : 'then.night'),
   }[r.then]?.() || '…';
   const out = [!group && !r.not && r.when === 'always' ? sn('ruleAlways', { then: forSec ? `(${t('s.r.afterSec', { n: forSec })}) ${then}` : then }) : sn('rule', { when, then })];
-  if (r.then === 'night' || (r.then !== 'notify' && r.whileActive !== false && !ruleUses(r, 'session-ended'))) out.push(sn('undo.' + r.then));
+  if (r.then === 'night' || (r.then !== 'notify' && r.whileActive !== false && !ruleActsOnce(r))) out.push(sn('undo.' + r.then));
   // the agent keeps every rule but a time window for at least 4 s after its condition ends (RuleEngine.ReleaseMs)
   if (ruleHold(r)) out.push(sn('hold', { n: r.when === 'time' || hasDiscordEvent(r) ? ruleHold(r) : Math.max(4, ruleHold(r)) }));
   const days = (r.days || '').split(',').filter(Boolean);
@@ -13904,7 +13917,7 @@ function newPill(kind) {
 function renderNewBadges() {
   if (!generalCards().length) return;
   loadNewSeen();
-  document.querySelectorAll('.new-pill').forEach((p) => { if (!p.closest('#palette, #inspector')) p.remove(); }); // those two draw their own
+  document.querySelectorAll('.new-pill').forEach((p) => { if (!p.closest('#palette, #inspector, #rulePresets')) p.remove(); }); // those draw their own
   const areas = new Set();
   for (const card of generalCards()) {
     const kind = cardNewness(card);
