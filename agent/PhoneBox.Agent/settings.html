@@ -4725,6 +4725,24 @@ function optionField(w, o, onValChange, stack) {
   field.dataset.inspectorField = stack ? 'card:' + o.key : 'option:' + o.key;
   return field;
 }
+// Fork: a picture file as a JPEG data: address of at most 960 px a side (about 100 KB): enough behind the words of a card.
+async function smallPicture(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 960 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * k));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#000'; // behind a see-through PNG
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } finally { URL.revokeObjectURL(url); }
+}
 function buildOptionField(w, o, onValChange, stack) {
   if (o.type === 'stack-widgets' || (w.type === 'stack' && o.key === 'widgets')) {
     return renderStackWidgetsOption(w, o);
@@ -5200,6 +5218,18 @@ function buildOptionField(w, o, onValChange, stack) {
     case 'color':
       return field(h('div', { class: 'row', style: { gap: '8px' } }, h('input', { type: 'color', value: v || '#fbbf24', oninput: (e) => set(o.key, e.target.value) }),
         h('div', { class: 'swatches' }, ...COLORS.map((c) => h('button', { style: { background: c }, onclick: () => { set(o.key, c); renderInspector(); } })))));
+    case 'picture': { // fork: a picture kept in the option itself, made small first (it travels with the settings)
+      const file = h('input', { type: 'file', accept: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp', style: { display: 'none' }, onchange: async (e) => {
+        const f = e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        try { set(o.key, await smallPicture(f)); renderInspector(); } catch (_) { toast(t('s.k.uploadFailed'), true); }
+      } });
+      return field(h('div', { class: 'row', style: { gap: '10px', alignItems: 'center' } },
+        v ? h('img', { src: v, alt: '', style: { width: '96px', height: '54px', objectFit: 'cover', borderRadius: '8px' } }) : null, file,
+        h('button', { class: 'btn sm', type: 'button', onclick: () => file.click() }, t('s.display.wallpaperUpload')),
+        v ? h('button', { class: 'btn sm', type: 'button', onclick: () => { set(o.key, ''); renderInspector(); } }, t('s.k.remove')) : null));
+    }
     case 'camera':
       return field(h('select', { onchange: (e) => set(o.key, e.target.value) }, h('option', { value: '' }, t('s.camera.pick')),
         ...(cfg.cameras?.sources || []).map((c) => h('option', { value: c.id, selected: c.id === v },
@@ -13638,7 +13668,7 @@ $('mcPlaying')?.addEventListener('click', async () => {
 if ($('musicCacheCard')) loadMusicCache();
 
 // Fork: a widget option the fork added gets the pill next to its name in the widget inspector until it is changed once.
-const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.minGeniusChars', 'songinfo.aiInstructions', 'songinfo.scrollSpeed', 'songinfo.loop']);
+const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'lyrics.background', 'lyrics.backgroundColor', 'lyrics.backgroundPicture', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.minGeniusChars', 'songinfo.aiInstructions', 'songinfo.scrollSpeed', 'songinfo.loop']);
 const forkOptionId = (w, o) => `fork:w:${w.type}.${o.key}`;
 function forkOptionLabel(w, o, label) {
   if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`)) return label;
