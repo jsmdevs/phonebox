@@ -331,15 +331,19 @@ W.lyrics = {
     // fork: the credit names who translated the song (Gemini, Google or MyMemory) once the agent says so
     const credit = h('div', 'ly-credit', 'LRCLIB');
     const TR_SOURCES = { gemini: 'Gemini', google: 'Google', mymemory: 'MyMemory' };
-    const showCredit = (source) => { credit.textContent = trMode && TR_SOURCES[source] ? `LRCLIB · ${TR_SOURCES[source]}` : 'LRCLIB'; };
-    box.append(h('div', 'w-title', o.title || t('w.lyrics.title')), list, note, credit);
+    const showCredit = (source) => { credit.textContent = [result?.source === 'lyricsplus' ? 'LyricsPlus' : 'LRCLIB', trMode && TR_SOURCES[source]].filter(Boolean).join(' · '); };
+    // fork: with a Lyric style the translation of the sung line stands below the stage
+    const under = h('div', 'ly-under');
+    under.hidden = true;
+    box.append(h('div', 'w-title', o.title || t('w.lyrics.title')), list, under, note, credit);
     const offset = Math.max(-5000, Math.min(5000, Number(o.offset) || 0)); // ms: a positive value shows the lines earlier
     const perPlayer = parsePlayerOffsets(o.playerOffsets); // a lead that depends on the player (Apple Music needs one, others don't)
     const plainToo = o.plain !== false;
     // Lyric style: the whole song as a list (as it always was), or one line at a time, or a stack of bubbles, with the sung
     // line's words landing one by one. Only timed lyrics with a position take a style; others stay a list or a page.
-    // fork: a translated song stays a list, which is where the translation is drawn
-    let look = !trMode && LOOKS.includes(o.style) && stylesAllowed() ? o.style : 'list';
+    // fork: only the translation stays a list (the words' times are those of the original); the original with the translation
+    // below takes a style, and the translation goes under it line by line
+    let look = trMode !== 'only' && LOOKS.includes(o.style) && stylesAllowed() ? o.style : 'list';
     const noCover = () => ({ id: '', url: '', colours: null, state: 'none' }); // state: wait (looking for it), ok, none
     let cover = noCover();
     let stage = null, stageAt = -2, stageN = 0, stageFill = null, sizeW = 0, sizeH = 0, tickTimer = 0, haze = null;
@@ -376,12 +380,23 @@ W.lyrics = {
       const words = !!track && result?.status === 'ok' && (lines.length > 0 || (plainToo && !!result.plain));
       hideWhenEmpty(!words);
     };
+    const trNote = () => (trMode && trStatus === 'loading' && trSlow && !tr ? t('w.lyrics.translating') : trMode && trStatus === 'error' && trFails > 1 ? t('w.lyrics.trError') : '');
+    // fork: the sung line's translation under a style's stage. Its place is kept through the whole song (a line without one is
+    // empty), so the big line does not jump; a song that needs no translation gives it none
+    const paintUnder = () => {
+      const on = !!(stage && trMode && tr && Object.keys(tr).length);
+      if (under.hidden === on) { under.hidden = !on; box.classList.toggle('with-tr', on); sizeW = 0; } // the stage has another height now: it is measured again
+      const text = on && stageAt >= 0 && lines[stageAt] ? trOf(lines[stageAt].text) || '' : '';
+      if (under.textContent !== text) under.textContent = text;
+      say(trNote());
+    };
     const paintWords = () => {
       rows = []; shown = -2; timedShown = null; seekable = null;
       stage = null; stageAt = -2; stageN = 0; stageFill = null; sizeW = 0; sizeH = 0; lastPos = -1;
       if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
-      credit.hidden = o.lookup !== true || !!result?.source; // the user's own files or their own server
-      box.classList.remove('timed', 'plain', 'staged', ...LOOKS.map((l) => 'lk-' + l));
+      credit.hidden = o.lookup !== true || (!!result?.source && result.source !== 'lyricsplus'); // the user's own files or their own server
+      under.hidden = true;
+      box.classList.remove('with-tr', 'timed', 'plain', 'staged', ...LOOKS.map((l) => 'lk-' + l));
       if (haze) { haze.remove(); haze = null; }
       if (!track) { list.replaceChildren(); say(t('w.lyrics.idle')); return; }
       if (loading || !result) { list.replaceChildren(); say(t('w.lyrics.loading')); return; }
@@ -420,7 +435,7 @@ W.lyrics = {
           box.insertBefore(haze, list);
           requestAnimationFrame(() => haze && haze.classList.add('on'));
         }
-        say('');
+        paintUnder();
         follow(true);
         return;
       }
@@ -430,7 +445,7 @@ W.lyrics = {
         rows = lines.map((l) => lineEl('ly-line' + (l.text ? '' : ' gap'), l.text, icon('music')));
         list.replaceChildren(...rows);
         // a first failure is retried in a few seconds without a word (the backup translator can take a moment the first time)
-        say(trMode && trStatus === 'loading' && trSlow && !tr ? t('w.lyrics.translating') : trMode && trStatus === 'error' && trFails > 1 ? t('w.lyrics.trError') : '');
+        say(trNote());
         follow(true);
         return;
       }
@@ -574,7 +589,7 @@ W.lyrics = {
         || Math.abs(fill.el - Math.min(stageFill.dur, stageFill.el + (stageFill.playing ? now - stageFill.t : 0))) > FILL_DRIFT_MS)); // a fill that is done stays done
       jumped = frozenFill = false; // (a seek is a jump, however small: the fill starts again at its new place; so is the first look after the fill was frozen off screen)
       let started = true;
-      if (at !== stageAt) { stageAt = at; stageN = n; stage.build(at, n, fill); }
+      if (at !== stageAt) { stageAt = at; stageN = n; stage.build(at, n, fill); if (trMode) paintUnder(); }
       else if (n !== stageN) { stageN = n; stage.setSung(n, fill); }
       else if (moved) stage.setSung(n, fill, true);
       else started = !stageFill;
@@ -636,7 +651,7 @@ W.lyrics = {
       trStatus = 'loading';
       // fork: "Translating…" only when it takes a while (a song already in the language answers at once)
       trSlow = false;
-      setTimeout(() => { if (gen === trGen && trStatus === 'loading') { trSlow = true; if (timedShown) say(t('w.lyrics.translating')); } }, 1000);
+      setTimeout(() => { if (gen === trGen && trStatus === 'loading') { trSlow = true; if (timedShown || stage) say(t('w.lyrics.translating')); } }, 1000);
       let answer;
       const ahead = typeof IntersectionObserver === 'function' && !onScreen(box);
       try { answer = await api(`/lyrics/translation?${wq}${ahead ? '&prefetch=1' : ''}`, 'GET', 30_000); }
@@ -649,7 +664,7 @@ W.lyrics = {
       // retried after 10 s, then 30 s, then every minute
       if (trStatus === 'deferred' && onScreen(box)) { fetchTranslation(key); return; } // it came into view meanwhile
       if (trStatus === 'error') { trFails++; trRetryAt = Date.now() + ([10_000, 30_000][trFails - 1] || 60_000); } else trFails = 0;
-      paint();
+      if (stage) { paintUnder(); follow(); } else paint(); // a stage goes on: drawing it again would start the line anew
     };
     // fork: a translation left for Gemini while the page was off screen is asked for once it comes into view
     whenInView(box, () => { if (track && trMode && trStatus === 'deferred' && result?.status === 'ok') fetchTranslation(track); });

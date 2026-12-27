@@ -1034,7 +1034,7 @@ moves the lines earlier (positive) or later when a song's timing is off.
 words typing themselves in), **Sing** (one big line, each word filling with light as it is sung), **Poster** (big type, every
 row filling the width), **Flash** (one word at a time), **Neon** (glowing tubes), **Vinyl** (a record turning, the words beside it)
 and **Scroll** (the whole song gliding, the sung line in focus, the cover softly behind it). The cover's colours tint the
-look, the words light one after the other (LRCLIB times lines, not words, so the time of each word is an estimate from its
+look, the words light one after the other (in this fork at the times LyricsPlus or LRCLIB have for the song's words, else at an estimate from each word's
 length; your own `.lrc` file can carry the real times, as in `[00:12.00]<00:12.00>One <00:12.40>more <00:12.90>time`, and a line
 whose word times don't fit it is estimated), and any script works, including right-to-left lines. The looks use system fonts and move a lot, so they need the
 phone's graphics chip: with **Reduced motion**, the **e-ink** theme, **Graphics: Safe**, or a phone with no hardware

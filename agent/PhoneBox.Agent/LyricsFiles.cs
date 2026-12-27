@@ -15,6 +15,8 @@ public sealed class LyricsConfig
     /// One that can't be used (<see cref="LyricsService.ServerOf"/>) asks nobody, never lrclib.net after all.
     /// </summary>
     public string Server { get; set; } = "";
+    /// <summary>Fork patch: ask LyricsPlus when each word is sung, for a Synced lyrics widget whose style lights the words.</summary>
+    public bool Plus { get; set; } = true;
 }
 
 /// <summary>
