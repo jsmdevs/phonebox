@@ -200,11 +200,19 @@ internal static partial class WifiAdb
         foreach (var line in output.Split('\n', StringSplitOptions.TrimEntries))
             if (line.StartsWith("connected to ", StringComparison.Ordinal) || line.StartsWith("already connected to ", StringComparison.Ordinal))
                 return null;
-        if (output.Contains("failed to authenticate", StringComparison.Ordinal)) return "notPaired";
+        if (output.Contains("failed to authenticate", StringComparison.Ordinal) || Refused(output)) return "notPaired";
         if (output.Contains("failed to connect", StringComparison.Ordinal) || output.Contains("cannot connect", StringComparison.Ordinal))
             return "unreachable";
         return "connectFailed";
     }
+
+    /// <summary>
+    /// Fork patch: the phone took the connection and then dropped it, which is what a phone that no longer knows this
+    /// computer's key does (Android forgets a pairing after 7 days). adb then says only "failed to connect to ip:port"; when
+    /// nobody answers at the address it adds a reason ("cannot connect to ip:port: ... (10061)").
+    /// </summary>
+    internal static bool Refused(string output) => output.Split('\n', StringSplitOptions.TrimEntries).Any(line =>
+        line.StartsWith("failed to connect to ", StringComparison.Ordinal) && TryEndpoint(line["failed to connect to ".Length..], out _));
 
     internal static bool IsCode(string? code) => code is { Length: 6 } && code.All(char.IsAsciiDigit);
 
