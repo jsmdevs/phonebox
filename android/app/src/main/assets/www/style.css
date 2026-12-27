@@ -4311,10 +4311,21 @@ body.controls-left #approval.with-always .ap-btn, body.controls-right #approval.
 .w-lyrics.staged .cw { color: rgba(255, 255, 255, .3); }
 .w-lyrics.staged .cw.past { color: #fff; }
 /* ---------- behind the words: the cover itself, dimmed, drifting slowly ---------- */
-.w-lyrics.staged .haze { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.4s ease; }
-.w-lyrics.staged .haze.on { opacity: 1; }
-.w-lyrics.staged .haze > i { position: absolute; top: -25%; right: -25%; bottom: -25%; left: -25%; background: center / cover no-repeat; opacity: .55; animation: ly-hazeDrift 34s ease-in-out infinite alternate; }
-.w-lyrics.staged .haze::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(ellipse at 50% 50%, rgba(5, 5, 6, .15), rgba(5, 5, 6, .78)); }
+.w-lyrics .haze { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity 1.4s ease; }
+.w-lyrics .haze.on { opacity: 1; }
+.w-lyrics .haze > i { position: absolute; top: -25%; right: -25%; bottom: -25%; left: -25%; background: center / cover no-repeat; opacity: .55; animation: ly-hazeDrift 34s ease-in-out infinite alternate; }
+.w-lyrics .haze::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(ellipse at 50% 50%, rgba(5, 5, 6, .15), rgba(5, 5, 6, .78)); }
+/* fork: the widget's "Background" option. black and an own colour are flat; the list, reduced motion and Graphics: Safe keep the picture still */
+.w-lyrics .haze.solid > i { opacity: 1; animation: none; }
+.w-lyrics .haze.solid::after { display: none; }
+.w-lyrics:not(.staged) .haze > i, html.safe-gfx .w-lyrics .haze > i { animation: none; }
+@media (prefers-reduced-motion: reduce) { .w-lyrics .haze > i { animation: none; } }
+.w-lyrics.on-bg { --text: #fff; --muted: rgba(255, 255, 255, .72); --dim: rgba(255, 255, 255, .5); }
+.w-lyrics.on-bg > .w-title, .w-lyrics.on-bg > .ly-note { position: relative; z-index: 3; }
+.w-lyrics.on-bg > .ly-credit { z-index: 3; }
+.w-lyrics.on-bg:not(.staged) > .ly-list { z-index: 2; }
+.w-lyrics.on-bg.timed:not(.staged) .ly-line:not(.now) { color: rgba(255, 255, 255, .5); }
+.w-lyrics.on-bg.timed:not(.staged) .ly-line.past { color: rgba(255, 255, 255, .36); }
 @keyframes ly-hazeDrift { from { transform: scale(1) translate(-1.5%, 1%); } to { transform: scale(1.12) translate(1.5%, -1%); } }
 /* ---------- scripts that join, stack or carry marks (Arabic, Hebrew, Indic, Thai, Khmer, Myanmar ...): looser type ----------
    Tight spacing breaks the joins of Arabic and the stacks of Devanagari, a line height under 1.3 cuts the marks above and below the

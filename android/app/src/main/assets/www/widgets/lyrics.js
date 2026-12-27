@@ -48,6 +48,54 @@ export function stylesAllowed() {
   return hasGpu();
 }
 
+// fork: "Background" (what is behind the words)
+const BACKGROUNDS = ['cover', 'blur', 'black', 'panel', 'color', 'picture'];
+
+/**
+ * What a widget draws behind its words: one of BACKGROUNDS. Without a choice (or with one that has no picture yet) it is what each
+ * Lyric style has always had: the cover in Scroll, the panel's own card in the others. The e-ink theme always keeps the card.
+ */
+export function backgroundOf(o, look) {
+  if (eInk || cfg?.display?.eInk === true) return 'panel';
+  const usual = look === 'scroll' ? 'cover' : 'panel';
+  if (!BACKGROUNDS.includes(o.background) || (o.background === 'picture' && !ownPicture(o))) return usual;
+  return o.background;
+}
+
+/** The widget's own picture (a data: address the settings page made), or '' when it has none or it is not a picture. */
+export function ownPicture(o) {
+  const s = String(o.backgroundPicture || '');
+  return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
+}
+
+/** A colour for behind the words, which are white: one too light to read them on is darkened, its hue kept. */
+export function wordsBackdrop(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || ''));
+  if (!m) return '#1e293b';
+  const lin = m.slice(1).map((x) => { const v = parseInt(x, 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  const k = lum > 0.15 ? 0.15 / lum : 1;
+  return '#' + lin.map((v) => { const l = v * k; return Math.round(255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0'); }).join('');
+}
+
+/** A small, blurred copy of a cover: blurred once here, so the phone does not run a blur filter on every frame. '' when it can't be made. */
+function blurredCopy(img) {
+  try {
+    const canvas = document.createElement('canvas'), n = 128, edge = 16;
+    canvas.width = canvas.height = n;
+    const c = canvas.getContext('2d');
+    let from = img;
+    if ('filter' in c) c.filter = 'blur(6px)';
+    else { // an old web view: made tiny and enlarged again
+      from = document.createElement('canvas');
+      from.width = from.height = 10;
+      from.getContext('2d').drawImage(img, 0, 0, 10, 10);
+    }
+    c.drawImage(from, -edge, -edge, n + 2 * edge, n + 2 * edge); // past the edges, where a blur fades out
+    return canvas.toDataURL('image/jpeg', 0.92);
+  } catch (_) { return ''; }
+}
+
 /** Timed lyrics in LRC form ("[01:02.50] words") as [{ ms, text }] in time order; lines without a time are left out. */
 export function parseLrc(text) {
   const lines = [];
@@ -346,7 +394,7 @@ W.lyrics = {
     let look = trMode !== 'only' && LOOKS.includes(o.style) && stylesAllowed() ? o.style : 'list';
     const noCover = () => ({ id: '', url: '', colours: null, state: 'none' }); // state: wait (looking for it), ok, none
     let cover = noCover();
-    let stage = null, stageAt = -2, stageN = 0, stageFill = null, sizeW = 0, sizeH = 0, tickTimer = 0, haze = null;
+    let stage = null, stageAt = -2, stageN = 0, stageFill = null, sizeW = 0, sizeH = 0, tickTimer = 0, haze = null, hazeKey = '';
     let destroyed = false, lastPos = -1, seekSeenAt = null, jumped = false, frozenFill = false, posLostAt = 0, coverTimer = 0, songNow = '', songAlbum = '', songDur = 0;
     let track = '', result = null, lines = [], words = null, rows = [], shown = -2, loading = false, retryAt = 0, timedShown = null, requestGen = 0;
     // fork: the translations by original line (only lines whose translation says something new), and the answer's status
@@ -397,7 +445,6 @@ W.lyrics = {
       credit.hidden = o.lookup !== true || (!!result?.source && result.source !== 'lyricsplus'); // the user's own files or their own server
       under.hidden = true;
       box.classList.remove('with-tr', 'timed', 'plain', 'staged', ...LOOKS.map((l) => 'lk-' + l));
-      if (haze) { haze.remove(); haze = null; }
       if (!track) { list.replaceChildren(); say(t('w.lyrics.idle')); return; }
       if (loading || !result) { list.replaceChildren(); say(t('w.lyrics.loading')); return; }
       const s = result.status;
@@ -428,13 +475,6 @@ W.lyrics = {
         });
         stage.setSeekable(canSeek());
         list.replaceChildren(stage.el);
-        if (look === 'scroll') {
-          // behind the words: the cover itself, dimmed and drifting slowly
-          haze = h('div', 'haze', h('i'));
-          if (cover.url) haze.firstChild.style.backgroundImage = `url("${cover.url}")`; else haze.firstChild.style.background = `linear-gradient(120deg, ${(cover.colours || FALLBACK_COLOURS).join(', ')})`;
-          box.insertBefore(haze, list);
-          requestAnimationFrame(() => haze && haze.classList.add('on'));
-        }
         paintUnder();
         follow(true);
         return;
@@ -463,7 +503,33 @@ W.lyrics = {
     };
     // settle() first: a hidden widget has no layout, so the lines would be scrolled to the current one before it is on screen
     // and follow() would then remember that line as already shown
-    const paint = () => { settle(); paintWords(); };
+    const paint = () => { settle(); paintWords(); paintBackdrop(); };
+    // Behind the words: the cover (dimmed and drifting slowly), the cover blurred, black, a colour or a picture of the user's own; 'panel'
+    // is the card as it is. The cover stands behind words only, the others also behind a note ("Nothing playing").
+    const paintBackdrop = () => {
+      let kind = backgroundOf(o, look);
+      const ofCover = kind === 'cover' || kind === 'blur';
+      if (ofCover && (cover.state === 'wait' || !(box.classList.contains('timed') || box.classList.contains('plain')))) kind = 'panel';
+      const key = kind === 'panel' ? '' : [kind, ofCover ? cover.url || track : ''].join('\n');
+      if (key === hazeKey) return; // the same one stays: drawn again it would fade in again
+      hazeKey = key;
+      if (haze) { haze.remove(); haze = null; }
+      box.classList.toggle('on-bg', !!key);
+      if (!key) return;
+      const solid = kind === 'black' || kind === 'color';
+      if (kind === 'blur' && cover.img && cover.soft === undefined) cover.soft = blurredCopy(cover.img); // once a cover
+      const el = haze = h('div', 'haze' + (solid ? ' solid' : ''), h('i')), st = el.firstChild.style;
+      if (kind === 'black') st.background = '#000';
+      else if (kind === 'color') st.background = wordsBackdrop(o.backgroundColor);
+      else if (kind === 'picture') st.backgroundImage = `url("${ownPicture(o)}")`;
+      else if (cover.url) st.backgroundImage = `url("${(kind === 'blur' && cover.soft) || cover.url}")`;
+      else st.background = `linear-gradient(120deg, ${(cover.colours || FALLBACK_COLOURS).join(', ')})`;
+      box.insertBefore(el, list);
+      requestAnimationFrame(() => el.classList.add('on'));
+    };
+    const needsCover = () => look !== 'list' || ['cover', 'blur'].includes(backgroundOf(o, look));
+    // the list has only its background to draw again when the cover is there; a style is drawn with the cover's colours
+    const coverSettled = () => { if (look === 'list') paintBackdrop(); else paint(); };
     // a tap on a line plays the song from that line (#744), when the computer's player lets the agent move its position
     const canSeek = () => !!(media && !media.phone && media.canSeek && Number(media.durMs) > 0 && trackKey(media) === track);
     const seekTo = (row) => seekLine(rows.indexOf(row));
@@ -496,14 +562,14 @@ W.lyrics = {
     };
     // The cover of the computer's song, loaded here (a lyrics widget with no Now playing beside it has none on the page): read as a blob,
     // which the page may read for its colours wherever the agent is. The styles take its picture and colours.
-    const settleCover = (mine) => { if (mine !== cover || mine.state !== 'wait') return; mine.state = 'none'; clearTimeout(coverTimer); paint(); };
+    const settleCover = (mine) => { if (mine !== cover || mine.state !== 'wait') return; mine.state = 'none'; clearTimeout(coverTimer); coverSettled(); };
     const resetCover = () => {
       if (cover.url) URL.revokeObjectURL(cover.url);
       clearTimeout(coverTimer);
       cover = noCover();
     };
     const loadCover = () => {
-      if (look === 'list' || !media || media.phone || !trackKey(media)) return;
+      if (!needsCover() || !media || media.phone || !trackKey(media)) return;
       const id = media.artId ? String(media.artId) : '';
       // a player that drops its picture for a moment keeps the one on screen; a new song starts over (resetCover)
       if (!id) {
@@ -523,9 +589,9 @@ W.lyrics = {
         const img = new Image();
         img.onload = () => {
           if (destroyed || mine !== cover) return;
-          mine.colours = coverGlowColours(img); mine.state = 'ok';
+          mine.colours = coverGlowColours(img); mine.img = img; mine.state = 'ok';
           clearTimeout(coverTimer);
-          paint();
+          coverSettled();
         };
         img.onerror = () => settleCover(mine);
         img.src = mine.url;
@@ -674,6 +740,7 @@ W.lyrics = {
       update(kind) {
         // a setting that came after the widget was built (Reduced motion, the e-ink theme, Graphics: Safe) takes the look away: the list
         if (look !== 'list' && !stylesAllowed()) { look = 'list'; resetCover(); paint(); return; }
+        if (hazeKey && backgroundOf(o, look) === 'panel') paintBackdrop(); // the e-ink theme came on
         const key = trackKey(media);
         // a lyrics folder was chosen or removed in Settings: this song is asked again
         if (files !== (cfg.lyrics?.files === true)) { files = !files; fetcher.reset(); if (key && key === track) { fetchFor(key); return; } }

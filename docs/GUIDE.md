@@ -1062,7 +1062,9 @@ look, the words light one after the other (in this fork at the times LyricsPlus 
 length; your own `.lrc` file can carry the real times, as in `[00:12.00]<00:12.00>One <00:12.40>more <00:12.90>time`, and a line
 whose word times don't fit it is estimated), and any script works, including right-to-left lines. The looks use system fonts and move a lot, so they need the
 phone's graphics chip: with **Reduced motion**, the **e-ink** theme, **Graphics: Safe**, or a phone with no hardware
-acceleration, the widget shows the list instead, whatever the option says. LRCLIB stays credited in the corner. Untimed lyrics
+acceleration, the widget shows the list instead, whatever the option says. LRCLIB stays credited in the corner.
+**Background** (in this fork) is what stands behind the words, in the list and in every look: as always (the cover in Scroll, the panel's
+colours elsewhere), the cover, the cover blurred, black, the panel's colours, or a colour or a picture of your own. Untimed lyrics
 and players with no position are a page, as before. The looks are adapted from [backlit](https://github.com/VedSoni-dev/backlit) (MIT).
 
 ## Layout editor & settings
