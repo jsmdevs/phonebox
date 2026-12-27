@@ -5876,6 +5876,27 @@ function reconcileUnreachableNight(now = wallNow()) {
     : ((night || (idleMinutes('idleClockMin') > 0 && pcIdleStage() > 0)) && Date.now() > wakeUntil && !isTouching()) || restClock, aodOn || night);
 }
 
+let pcOffAt = 0; // fork patch, PC power: when the card was seen off with the PC gone; 0 once the PC is back
+let pcOffHome = false; // back to Home once the black covers the page
+/**
+ * Fork patch: the PC stopped answering and its card says it is off (from the widget or from Windows): black now, with the
+ * usual fade, and Home under it for the next start. [late]: seen long after the PC went, so the black keeps its own time.
+ */
+export function pcSeenOff(late) {
+  if (PREVIEW || online !== false) return;
+  if (!late) pcOffAt = Date.now();
+  pcOffHome = true;
+  applyBurnIn();
+}
+function pcOffGoHome() {
+  pcOffHome = false;
+  ruleHold = null; // nor may a rule or a waiting switch take the panel elsewhere under the black
+  navQueue = [];
+  pump();
+  closeSheet(); closeOverview();
+  goPage(homeIndex(), true);
+}
+
 const idleMinutes = (key) => Math.max(0, Math.floor(+cfg.display?.[key] || 0));
 
 /**
@@ -5887,7 +5908,12 @@ const idleMinutes = (key) => Math.max(0, Math.floor(+cfg.display?.[key] || 0));
 function pcIdleStage() {
   const d = cfg.display || {};
   const now = Date.now();
+  // fork patch, PC power: the PC is gone and its card says off, so black at once, without the grace after a touch or
+  // the unreachable delay; a later touch or notification lifts it for the usual 30 s
+  const pcOff = pcOffAt > 0 && online === false && !PREVIEW && $('approval').hidden;
+  if (pcOff && Math.max(lastTouch, lastWake) <= pcOffAt) return 2;
   if (PREVIEW || !$('approval').hidden || now <= wakeUntil || now - Math.max(lastTouch, lastWake) <= 30_000) return 0;
+  if (pcOff) return 2;
   const blackWhenUnreachable = d.nightWhenUnreachable === true;
   const delayMin = Math.max(1, Math.min(30, +d.unreachableNightDelayMin || 5));
   if (blackWhenUnreachable && online === false && unreachableSince > 0 && now - unreachableSince >= delayMin * 60_000) return 2;
@@ -6009,6 +6035,8 @@ let shiftDistance = 2;
 let lastWake = Date.now();
 export let dimmed = false;
 let blackedOut = false; // the pure black layer (pcIdleStage) is on
+let blackSince = 0;
+const BLACK_FADE_MS = 1600; // body::after's transition in style.css
 
 /** Something happened that the user should see: brighten a dimmed panel and restart its idle time. */
 export function undim() {
@@ -6085,11 +6113,13 @@ export function applyBurnIn() {
   // fork patch, PC power: under the black of an unreachable PC the card is watched, and a PC that starts (from the widget,
   // its own button or Smart Life) brings up the power screen with "waiting for Windows" until the agent answers
   const pcOffScreen = black && online === false && !PREVIEW && cfg.pcPower?.overlay !== false && cfg.pcPower?.configured === true && pcPowerReady();
-  watchPcPower(pcOffScreen);
+  // the card is also asked when the PC stops answering, so a PC shut down from Windows is seen off
+  watchPcPower(pcOffScreen || (!PREVIEW && cfg.pcPower?.configured === true && cfg.pcPower?.watch !== false && pcPowerReady()));
   if (pcOffScreen && !pcOverlayOpen() && pcPowerBooting()) openPcOverlay();
   const dim = idleDim || black;
   if (black !== blackedOut) {
     blackedOut = black;
+    if (black) blackSince = Date.now();
     document.body.classList.toggle('blackout', black);
     watchOtherPcs(); // fork: nor the other computers' banner over the pure black
     if (!black && !dim) { // the PC was used again: fade out quickly instead of over the slow dim transition
@@ -6097,6 +6127,7 @@ export function applyBurnIn() {
       setTimeout(() => document.body.classList.remove('waking'), 300);
     }
   }
+  if (pcOffHome && blackedOut && Date.now() - blackSince >= BLACK_FADE_MS) pcOffGoHome();
   if (dim !== dimmed) {
     dimmed = dim;
     document.body.classList.toggle('dimmed', dim);
@@ -6820,7 +6851,7 @@ export function setOnline(on) {
     offlineGeneration++;
     unreachableSince = unreachableSince || Date.now();
   }
-  if (on && changed) unreachableSince = 0;
+  if (on && changed) { unreachableSince = pcOffAt = 0; pcOffHome = false; }
   online = on;
   reconcileUnreachableNight();
   if (!on && changed) invalidateMediaFlight();
