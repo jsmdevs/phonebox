@@ -2432,13 +2432,23 @@ app.MapGet("/api/art", (int? id, MediaMonitor media, KodiMonitor kodi, SonosMoni
     : id >= KodiMonitor.FirstArtId ? (kodi.Art(id.Value) is { } picture ? Results.File(picture.Bytes, picture.Mime) : Results.NotFound())
     : media.Art is { } art ? Results.File(art.Bytes, art.Mime) : Results.NotFound());
 
+// Fork: the apps there now, then the ones met before (last = when, in ms), so a closed app can be followed or ignored too.
+static IEnumerable<object> MediaAppsOffered(MediaMonitor media)
+{
+    var now = media.Players();
+    media.Sources.Note(now);
+    return now.Select(p => (object)new { key = p.Key, name = p.Name, now = true })
+        .Concat(media.Sources.All().Where(s => !now.Any(p => string.Equals(p.Key, s.Key, StringComparison.OrdinalIgnoreCase)))
+            .Select(s => new { key = s.Key, name = s.Name, now = false, last = s.Last.ToUnixTimeMilliseconds() }));
+}
+
 // A Now playing or Synced lyrics widget on screen asks every few seconds: the agent reads the players every second
 // only while one does (on macOS each reading starts nowplaying-cli, #523)
 // The media apps this computer has now, for Settings › Now playing to offer as apps to follow or ignore (#1826). Only the
 // local port answers: Settings asks, no phone does, and the list is not in the state frame or the phone's config.
 app.MapGet("/api/media/apps", (HttpRequest req, MediaMonitor media) =>
     req.HttpContext.Connection.LocalPort != Port ? Results.NotFound()
-        : Results.Json(new { apps = media.Players().Select(p => new { key = p.Key, name = p.Name }) }));
+        : Results.Json(new { apps = MediaAppsOffered(media) }));
 app.MapGet("/api/media", (HttpRequest req, MediaMonitor media, ControlDeck deck, KodiMonitor kodi, SonosMonitor sonos, ConfigStore cfg) =>
 {
     kodi.Want();

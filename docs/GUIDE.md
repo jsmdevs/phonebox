@@ -178,6 +178,11 @@ Bank of Russia rates for RUB, BCRA rates for ARS and Banco de la República's TR
 the widget needs the corresponding currency. Cross-rates are calculated through USD. If the phone has no internet, supported HTTPS feeds can fall back through the agent over USB.
 The feed proxy is not available over Wi-Fi. See [PRIVACY.md](../PRIVACY.md) for the services contacted.
 
+**Now playing: choose what each widget shows** (in this fork): the widget's options hide the cover, the title, the artist, the
+album, where it plays (the service's logo or the player's name) and the progress bar one by one, next to **Show volume** and
+**Button size › No buttons**. Each widget has its own choice, and what stays closes up. A low card keeps the cover, the track,
+the bar and the buttons; only the times go.
+
 **Now playing on Linux** reads the players through `playerctl` (MPRIS). Firefox's own player gives no length or
 position, so a browser video shows no timeline; on KDE Plasma, install the **Plasma Integration** add-on in the browser
 (the `plasma-browser-integration` package is the other half), and while its player is the one shown, the video shows
