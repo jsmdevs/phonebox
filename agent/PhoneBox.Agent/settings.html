@@ -657,8 +657,8 @@ nav a.on::before { color: var(--accent); }
 .idx-links[hidden] { display: none; }
 .idx-group a { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 13px; }
 .idx-group a .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new-pill { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; line-height: 1.6; vertical-align: middle; text-transform: none; white-space: nowrap; background: rgba(56, 189, 248, .16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, .4); }
-.new-pill.fork { background: rgba(250, 204, 21, .14); color: #fde047; border-color: rgba(250, 204, 21, .45); }
+.new-pill { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; line-height: 1.6; vertical-align: middle; text-transform: none; white-space: nowrap; background: rgba(56, 189, 248, .16); color: #7dd3fc; color: light-dark(#0369a1, #7dd3fc); border: 1px solid rgba(56, 189, 248, .4); }
+.new-pill.fork { background: rgba(250, 204, 21, .14); color: #fde047; color: light-dark(#854d0e, #fde047); border-color: rgba(250, 204, 21, .45); }
 .new-pill.dot { width: 7px; height: 7px; padding: 0; margin-left: 6px; font-size: 0; background: #38bdf8; border: none; }
 .idx-group a .st { flex: none; font-size: 11px; color: var(--muted); max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idx-group a .st.warn { color: var(--warn); }
@@ -3838,6 +3838,7 @@ function startDrag(e, w, i, mode) {
 let palQuery = '';
 // The category chip that is on: '' is every widget, PAL_HERE the widgets this page already has, anything else a category name.
 const PAL_HERE = '\u0000here';
+const PAL_NEW = '\u0000new'; // fork: the new widgets
 let palCat = '';
 // A widget being dragged out of the list (a drag hides its payload from dragover handlers, so the canvas keeps its own copy).
 let palDrag = null;
@@ -3899,9 +3900,11 @@ function renderPalette() {
   for (const pg of cfg?.pages || []) for (const type of new Set((pg.widgets || []).map((w) => w.type))) pagesWith.set(type, (pagesWith.get(type) || 0) + 1);
   const categoryOf = (d) => d.category || 'Other';
   const categories = [...new Set(catalog.widgets.map(categoryOf))];
-  if (palCat && palCat !== PAL_HERE && !categories.includes(palCat)) palCat = ''; // a plugin that was switched off took its category along
+  const fresh = newWidgetTypes(); // fork
+  if (palCat === PAL_NEW && !fresh.size) palCat = '';
+  if (palCat && palCat !== PAL_HERE && palCat !== PAL_NEW && !categories.includes(palCat)) palCat = ''; // a plugin that was switched off took its category along
   const { list: found, partial } = searchWidgets(catalog.widgets, palQuery);
-  const shown = found.filter(({ d }) => palCat === PAL_HERE ? here.has(d.type) : !palCat || categoryOf(d) === palCat);
+  const shown = found.filter(({ d }) => palCat === PAL_HERE ? here.has(d.type) : palCat === PAL_NEW ? fresh.has(d.type) : !palCat || categoryOf(d) === palCat);
   const filtered = !!(palQuery.trim() || palCat);
 
   // what had the focus, to give it back to the same entry after the list is drawn again
@@ -3930,7 +3933,7 @@ function renderPalette() {
       ondragend: () => { palDrag = null; $('canvas')?.querySelectorAll('.cell.drop-ok, .cell.drop-no').forEach((c) => c.classList.remove('drop-ok', 'drop-no')); },
       onclick: () => addWidget(d)
     },
-      h('span', { class: 'pal-ico' }, rich(d.icon)), h('span', {}, h('b', {}, d.name, ...forkWidgetPill(d)), h('small', {}, d.desc),
+      h('span', { class: 'pal-ico' }, rich(d.icon)), h('span', {}, h('b', {}, d.name, ...(fresh.has(d.type) ? [newWidgetPill(d)] : [])), h('small', {}, d.desc),
         d.plugin ? h('small', { class: 'pal-plugin' }, t('s.plugins.mark', { name: d.plugin.name })) : null,
         h('em', { class: 'pal-meta' }, size + (onPages ? ' · ' + t('s.js.palOnPages', { n: onPages }) : ''))));
   };
@@ -3963,7 +3966,9 @@ function renderPalette() {
   if (chips) chips.replaceChildren(
     chip('', t('s.js.palChipAll'), found.length),
     chip(PAL_HERE, t('s.js.palChipHere'), found.filter(({ d }) => here.has(d.type)).length),
+    ...(fresh.size ? [chip(PAL_NEW, t('s.new.chip'), found.filter(({ d }) => fresh.has(d.type)).length)] : []),
     ...categories.map((c) => chip(c, c, found.filter(({ d }) => categoryOf(d) === c).length)));
+  newWidgetsWatch.unobserve(box); newWidgetsWatch.observe(box); // afresh on every draw, so it reports a list already on screen
   const count = $('palCount');
   if (count) count.textContent = !filtered ? '' : partial ? t('s.js.palPartial', { shown: shown.length }) : t('s.js.palCount', { shown: shown.length, total: catalog.widgets.length });
 
@@ -4056,7 +4061,6 @@ function wireCanvasDrop(canvas) {
 
 /** Adds a widget to the page: in the first free spot, or, with a cell (a drop on the canvas), where it covers that cell. */
 function addWidget(d, cell = null) {
-  markForkWidgetSeen(d.type); // fork patch
   const p = curPage();
   if (!p) return;
   let spot;
@@ -13407,7 +13411,7 @@ function newPill(kind) {
 function renderNewBadges() {
   if (!generalCards().length) return;
   loadNewSeen();
-  document.querySelectorAll('.new-pill').forEach((p) => p.remove());
+  document.querySelectorAll('.new-pill').forEach((p) => { if (!p.closest('#palette, #inspector')) p.remove(); }); // those two draw their own
   const areas = new Set();
   for (const card of generalCards()) {
     const kind = cardNewness(card);
@@ -13494,25 +13498,60 @@ function markForkOptionSeen(w, o) {
   newSeen.binds.add(forkOptionId(w, o));
   try { localStorage.setItem(NEW_KEY, JSON.stringify({ binds: [...newSeen.binds], slugs: [...newSeen.slugs] })); } catch (_) {}
 }
-// Fork: a widget the fork added gets the pill in the widget list until one is on a page (or added from the list once).
-// The same, with upstream's blue pill, for the widgets its last merges brought (v0.11.4 to v0.13.4).
-const FORK_WIDGET_TYPES = new Set(['gamebar', 'songinfo']);
-const UPSTREAM_WIDGET_TYPES = new Set(['games', 'numpad', 'truenas', 'audio-devices', 'cpu', 'basalt', 'isp', 'lights']);
-const isNewWidgetType = (type) => FORK_WIDGET_TYPES.has(type) || UPSTREAM_WIDGET_TYPES.has(type);
-const forkWidgetId = (type) => `fork:widget:${type}`;
-function forkWidgetPill(d) {
-  if (!isNewWidgetType(d.type)) return [];
-  if (!newSeen && !generalCards().length) return []; // loadNewSeen counts the cards on the page: never before they exist
-  try { loadNewSeen(); } catch (_) { return []; }
-  if (!newSeen || newSeen.binds.has(forkWidgetId(d.type))) return [];
-  if ((cfg?.pages || []).some((p) => (p.widgets || []).some((w) => w.type === d.type))) { markForkWidgetSeen(d.type); return []; }
-  return [newPill(FORK_WIDGET_TYPES.has(d.type) ? 'fork' : 'new')];
+// Fork: new widgets get the pill in the widget list and the "New" chip shows only them. This browser remembers the types
+// it knows, so any type a later version brings is new by itself, with nothing to list by hand (plugins have their own mark). It stops
+// being new once one is on a page, or NEW_WIDGET_DAYS after the list was first on screen with it.
+// FORK_WIDGET_TYPES only picks the pill's colour. SEED_WIDGET_TYPES: new on the first visit with this list
+// (the fork's latest and what v0.11.4 to v0.13.4 brought); it needs no more entries.
+const FORK_WIDGET_TYPES = new Set(['gamebar', 'songinfo', 'pc-power', 'room', 'aircon', 'hue']);
+const SEED_WIDGET_TYPES = new Set(['gamebar', 'songinfo', 'games', 'numpad', 'truenas', 'audio-devices', 'cpu', 'basalt', 'isp', 'lights']);
+const NEW_WIDGETS_KEY = 'pb-new-widgets', NEW_WIDGET_DAYS = 14;
+let widgetNews = null; // { known: Set of types, fresh: Map of type -> when the list first showed it (ms, 0 = not yet) }
+function saveWidgetNews() {
+  try { localStorage.setItem(NEW_WIDGETS_KEY, JSON.stringify({ known: [...widgetNews.known], fresh: Object.fromEntries(widgetNews.fresh) })); } catch (_) {}
 }
-function markForkWidgetSeen(type) {
-  if (!isNewWidgetType(type) || !newSeen || newSeen.binds.has(forkWidgetId(type))) return;
-  newSeen.binds.add(forkWidgetId(type));
-  try { localStorage.setItem(NEW_KEY, JSON.stringify({ binds: [...newSeen.binds], slugs: [...newSeen.slugs] })); } catch (_) {}
+function loadWidgetNews() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(NEW_WIDGETS_KEY) || 'null'); } catch (_) {}
+  if (Array.isArray(saved?.known) && saved.known.length) {
+    widgetNews = { known: new Set(saved.known), fresh: new Map(Object.entries(saved.fresh || {}).map(([type, at]) => [type, Number(at) || 0])) };
+    return;
+  }
+  let dismissed = []; // the pills that went before this list existed (kept with the settings' ones)
+  try { dismissed = JSON.parse(localStorage.getItem(NEW_KEY) || 'null')?.binds || []; } catch (_) {}
+  const fresh = catalog.widgets.map((d) => d.type).filter((type) => SEED_WIDGET_TYPES.has(type) && !dismissed.includes(`fork:widget:${type}`));
+  widgetNews = { known: new Set(catalog.widgets.filter((d) => !d.plugin).map((d) => d.type)), fresh: new Map(fresh.map((type) => [type, 0])) };
+  saveWidgetNews();
 }
+/** Brings the new widgets up to date with the catalog, the pages and the clock. Returns the types that are new now. */
+function newWidgetTypes() {
+  if (!catalog.widgets.length) return new Set();
+  if (!widgetNews) loadWidgetNews();
+  let dirty = false;
+  for (const { type, plugin } of catalog.widgets) {
+    if (plugin || widgetNews.known.has(type)) continue;
+    widgetNews.known.add(type); widgetNews.fresh.set(type, 0); dirty = true;
+  }
+  const placed = new Set((cfg?.pages || []).flatMap((p) => (p.widgets || []).map((w) => w.type)));
+  for (const [type, at] of widgetNews.fresh) {
+    if (placed.has(type) || (at && Date.now() - at > NEW_WIDGET_DAYS * 86400000)) { widgetNews.fresh.delete(type); dirty = true; }
+  }
+  if (dirty) saveWidgetNews();
+  return new Set(catalog.widgets.map((d) => d.type).filter((type) => widgetNews.fresh.has(type)));
+}
+function newWidgetPill(d) {
+  const fork = FORK_WIDGET_TYPES.has(d.type), pill = newPill(fork ? 'fork' : 'new');
+  pill.textContent = t('s.new.widget');
+  pill.title = t(fork ? 's.new.widgetForkHint' : 's.new.widgetHint');
+  return pill;
+}
+// The days count from when the list is really on screen, not from when the page drew it out of view.
+const newWidgetsWatch = new IntersectionObserver((entries) => {
+  if (!widgetNews || !entries.some((e) => e.isIntersecting)) return;
+  let dirty = false;
+  for (const [type, at] of widgetNews.fresh) if (!at) { widgetNews.fresh.set(type, Date.now()); dirty = true; }
+  if (dirty) saveWidgetNews();
+});
 // Fork: the CPU sensors line under LibreHardwareMonitor lives in the layout page, not in a settings card, so its pill
 // goes once that page has been open and you move on (or leave).
 let cpuSensorsShown = false;
