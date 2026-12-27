@@ -169,6 +169,36 @@ public sealed class TuyaCloudTests
         Assert.Equal(["plug1/switch_1=False", "plug1/switch_1=True"], f.Commands);
     }
 
+    [Theory]
+    [InlineData("tuya")]
+    [InlineData("ha")] // the settings changed meanwhile: the plug that was cut is still the one that comes back
+    public async Task APlugLeftOffByTheLastRunComesBackOnAtTheNextStart(string methodNow)
+    {
+        await using var f = new FakeTuya();
+        f.Configure("tuya", "plug1/switch_1", enabled: true);
+        Assert.Null(await f.Guard.Switch(f.Charge, "off"));
+        Assert.True(f.OffNoted);
+        f.Configure(methodNow, "plug1/switch_1", enabled: true);
+        var next = f.NewGuard();
+        await next.StartAsync(CancellationToken.None);
+        for (var i = 0; i < 200 && f.OffNoted; i++) await Task.Delay(25);
+        await next.StopAsync(CancellationToken.None);
+        next.Dispose();
+        Assert.False(f.OffNoted);
+        Assert.Equal(["plug1/switch_1=False", "plug1/switch_1=True"], f.Commands);
+    }
+
+    [Fact]
+    public async Task StoppingTheAgentSwitchesThePlugBackOn()
+    {
+        await using var f = new FakeTuya();
+        f.Configure("tuya", "plug1/switch_1", enabled: true);
+        Assert.Null(await f.Guard.Switch(f.Charge, "off"));
+        await f.Guard.StopAsync(CancellationToken.None);
+        Assert.False(f.OffNoted);
+        Assert.Equal(["plug1/switch_1=False", "plug1/switch_1=True"], f.Commands);
+    }
+
     [Fact]
     public async Task NoChosenPlugSwitchesNothing()
     {
@@ -185,6 +215,7 @@ public sealed class TuyaCloudTests
         private readonly ConfigStore _store;
         private readonly System.Threading.Timer _pushTimer;
         private readonly AudioControl _audio = new();
+        private readonly PushStore _push;
         private readonly Task _serve;
         private readonly List<string> _commands = [];
         private string _token = "";
@@ -202,10 +233,16 @@ public sealed class TuyaCloudTests
             _store = new ConfigStore(Path.Combine(_dir, "config.json"));
             var push = new PushStore(NullLogger<PushStore>.Instance, Path.Combine(_dir, "data.json"));
             _pushTimer = (System.Threading.Timer)typeof(PushStore).GetField("_saveTimer", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(push)!;
-            Guard = new ChargeGuard(_store, new HomeAssistant(_store, NullLogger<HomeAssistant>.Instance), push, _audio,
-                NullLogger<ChargeGuard>.Instance, new TuyaCloud(Endpoint));
+            _push = push;
+            Guard = NewGuard();
             _serve = Serve();
         }
+
+        /// <summary>Another agent run on the same settings folder: a restart.</summary>
+        public ChargeGuard NewGuard() => new(_store, new HomeAssistant(_store, NullLogger<HomeAssistant>.Instance), _push, _audio,
+            NullLogger<ChargeGuard>.Instance, new TuyaCloud(Endpoint));
+
+        public bool OffNoted => File.Exists(Path.Combine(_dir, "config.json.charge-off.json"));
 
         public void Configure(string method, string plug, bool enabled, string id = "id", string secret = "secret")
         {

@@ -1,7 +1,7 @@
 // Spoken notifications (POST /api/notify): "audio" names a voice clip a program on the computer made, "speak" is read by
 // the phone's own text-to-speech, also when the clip can't be played. One voice at a time: the newest wins. Nothing speaks
 // until Settings › General › Display › Let notifications speak (display.notifySpeak) is on.
-import { API, PANEL_HEADERS, PREVIEW, bridge, cfg, idle, nightOn, playBuffer, soundContext } from './main.js';
+import { API, PANEL_HEADERS, PREVIEW, bridge, cfg, idle, nightQuiet, playBuffer, soundContext } from './main.js';
 import { dictationSessions } from './widgets/dictation-session.js';
 import { haVoiceSpeaking } from './widgets/ha-voice.js';
 
@@ -13,9 +13,10 @@ let turn = 0;         // changes with every new voice and every stop, so a clip 
 let source = null;    // the clip playing now
 let onPhone = false;  // the phone's text-to-speech was last started from here
 
+// (fork: nightQuiet, so the PC-idle clock lets it speak, like the other sounds)
 // Switched off, nobody listens, or somebody else talks: an open microphone would hear the voice and type it on the
 // computer, and the Home Assistant widget's answer uses the same text-to-speech engine.
-const quiet = () => cfg.display?.notifySpeak !== true || PREVIEW || !!nightOn || idle() || dictationSessions.size > 0 || haVoiceSpeaking();
+const quiet = () => cfg.display?.notifySpeak !== true || PREVIEW || nightQuiet || idle() || dictationSessions.size > 0 || haVoiceSpeaking();
 
 export function stopNotifyVoice() {
   turn++;
