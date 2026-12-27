@@ -6,7 +6,7 @@
 // While the agent answers, the PC is on and Tuya is not asked (its free plan counts calls); otherwise the card is asked
 // every 30 s (5 s on the home network) while a widget or the PC-off screen is up, and every 4 s while a switch is under way. Turning the PC on or
 // off takes a press of HOLD_MS; "off" asks Windows to shut down (the card does that, like the Smart Life app).
-import { D, LOCALE, bridge, cfg, clockPeriod, fmtClock, h, haptic, online, t, toast, store } from '../main.js';
+import { D, LOCALE, bridge, cfg, clockPeriod, fmtClock, h, haptic, online, pcSeenOff, t, toast, store } from '../main.js';
 import { W } from '../registry.js';
 
 const HOLD_MS = 1500, SWITCH_LIMIT_MS = 180_000, ASK_TIMEOUT_MS = 20_000;
@@ -67,7 +67,7 @@ function ask() {
 }
 
 // the agent stopping to answer: the card is asked at once, and "Since" counts from then until the card says otherwise
-let wasUp = false, downAt = 0;
+let wasUp = false, downAt = 0, offTold = 0;
 function agentUp() {
   const up = online === true;
   if (up) wasUp = true;
@@ -109,6 +109,12 @@ export function pcPowerState() {
     // (that start counts as given up: it does not come back as "waiting" once the screen is black again)
     if (touchOpened && overlayShown()) { if (Date.now() - since < BOOT_LIMIT_MS) onSince = Date.now() - BOOT_LIMIT_MS; return { k: 'noconn', since }; }
     return Date.now() - since < BOOT_LIMIT_MS ? { k: 'booting', since } : { k: 'noconn', since };
+  }
+  // the PC that was connected is off: the panel goes black and back to Home (main.js), once for each time it goes
+  if (downAt && card.at > downAt && offTold !== downAt) {
+    offTold = downAt;
+    const late = now - downAt > SWITCH_LIMIT_MS;
+    setTimeout(() => pcSeenOff(late), 0);
   }
   return { k: 'off', since: offSince && downAt ? Math.min(offSince, downAt) : offSince || downAt };
 }
@@ -262,7 +268,7 @@ let overlay = null, overlayCtl = null, overlayUntil = 0, overlayTimer = 0, overl
  * started with its own button or from Smart Life shows up; it opens the screen by itself then. */
 let watchStop = null;
 export function watchPcPower(on) {
-  if (on && !watchStop) watchStop = use(() => {});
+  if (on && !watchStop) watchStop = use(() => { pcPowerState(); });
   else if (!on && watchStop) { watchStop(); watchStop = null; }
 }
 export const pcPowerBooting = () => pcPowerState().k === 'booting';
