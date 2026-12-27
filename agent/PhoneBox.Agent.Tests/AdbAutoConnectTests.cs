@@ -18,7 +18,8 @@ public sealed class AdbAutoConnectTests : IDisposable
     private readonly Func<long> _clock = AdbReverse.Clock;
     private long _now = 1_000_000;
 
-    /// <summary>address -> the serial number of the phone answering there ("!auth": refuses this computer); absent: nobody answers.</summary>
+    /// <summary>address -> the serial number of the phone answering there ("!auth": refuses this computer, "!drop": takes the
+    /// connection and drops it, "!mute": connects but gives no serial number); absent: nobody answers.</summary>
     private readonly ConcurrentDictionary<string, string> _phones = new();
     private readonly ConcurrentQueue<string> _calls = new();
     private string _mdns = "";
@@ -62,10 +63,11 @@ public sealed class AdbAutoConnectTests : IDisposable
             case ["connect", var ep]:
                 if (_hold is { } hold) await hold.Task.WaitAsync(ct);
                 ct.ThrowIfCancellationRequested();
-                if (!_phones.TryGetValue(ep, out var who)) return $"failed to connect to {ep}";
+                if (!_phones.TryGetValue(ep, out var who)) return $"cannot connect to {ep}: No connection could be made (10061)";
+                if (who == "!drop") return $"failed to connect to {ep}\n";
                 return who == "!auth" ? $"failed to authenticate to {ep}" : $"connected to {ep}";
             case ["-s", var ep, "shell", "getprop", "ro.serialno"]:
-                return _phones.TryGetValue(ep, out var serial) ? serial + "\n" : "";
+                return _phones.TryGetValue(ep, out var serial) && serial != "!mute" ? serial + "\n" : "";
             case ["mdns", "services"]:
                 return _mdns;
             default:
@@ -235,6 +237,63 @@ public sealed class AdbAutoConnectTests : IDisposable
         _now += 1;
         await Round(auto);
         Assert.Equal(2, Connects.Length);
+    }
+
+    [Fact]
+    public async Task APhoneThatGivesNoSerialNumberIsTriedAgainAtTheSameAddress()
+    {
+        var auto = Make();
+        auto.Remember(Hw, null, Home);
+        _phones[Home] = "!mute";
+        await Round(auto);
+        Assert.Contains($"disconnect {Home}", _calls); // not kept unchecked
+        Assert.Equal(LinkState.Reconnecting, auto.StateOf(Hw));
+
+        _phones[Home] = Hw; // awake now, same address and port
+        _now += AdbAutoConnect.FirstRetryMs;
+        await Round(auto);
+        Assert.Equal(2, Connects.Length);
+        Assert.Equal(LinkState.Connected, auto.StateOf(Hw));
+    }
+
+    [Fact]
+    public async Task APhoneThatKeepsDroppingTheConnectionNeedsPairingAndComesBackOncePaired()
+    {
+        var auto = Make();
+        auto.Remember(Hw, null, Home);
+        _phones[Home] = "!drop";
+        for (var i = 1; i < AdbAutoConnect.RefusalsForPairing; i++)
+        {
+            await Round(auto);
+            Assert.Equal(LinkState.Reconnecting, auto.StateOf(Hw)); // it may be the network: not blamed on the pairing yet
+            _now += AdbAutoConnect.RetryMs(i);
+        }
+        _phones[Home] = "!mute"; // adb can say "connected" just before the phone drops it: neither proof nor a fresh start
+        await Round(auto);
+        Assert.Equal(LinkState.Reconnecting, auto.StateOf(Hw));
+        _phones[Home] = "!drop";
+        _now += AdbAutoConnect.RetryMs(AdbAutoConnect.RefusalsForPairing);
+        await Round(auto);
+        Assert.Equal(LinkState.AuthFailed, auto.StateOf(Hw));
+        Assert.Contains("notPaired", JsonSerializer.Serialize(auto.Snapshot()));
+
+        _phones[Home] = Hw; // paired again, same port
+        _now += AdbAutoConnect.MaxRetryMs;
+        await Round(auto);
+        Assert.Equal(LinkState.Connected, auto.StateOf(Hw));
+    }
+
+    [Fact]
+    public async Task AnAddressNobodyAnswersAtNeverAsksForPairing()
+    {
+        var auto = Make();
+        auto.Remember(Hw, null, Home);
+        for (var i = 0; i < 6; i++)
+        {
+            await Round(auto);
+            Assert.Equal(LinkState.Reconnecting, auto.StateOf(Hw));
+            _now += AdbAutoConnect.MaxRetryMs;
+        }
     }
 
     [Fact]
