@@ -122,7 +122,9 @@ public sealed class WifiAdbTests : IDisposable
     [InlineData("already connected to 192.168.1.20:41000\n", null)]
     [InlineData("failed to authenticate to 192.168.1.20:41000", "notPaired")]
     [InlineData("failed to connect to '192.168.1.20:41000': Connection refused", "unreachable")]
-    [InlineData("failed to connect to 192.168.1.20:41000", "unreachable")]
+    [InlineData("failed to connect to 192.168.1.20:41000", "notPaired")] // fork patch: it answered, then dropped the connection
+    [InlineData("failed to connect to 192.168.1.20:41000\r\n", "notPaired")]
+    [InlineData("failed to connect to 192.168.1.20:41000: Connection timed out", "unreachable")]
     [InlineData("cannot connect to 192.168.1.20:41000: No connection could be made (10061)", "unreachable")]
     [InlineData("error: protocol fault (couldn't read status): connection reset", "connectFailed")]
     [InlineData("", "connectFailed")]

@@ -27,6 +27,7 @@ public sealed partial class AdbAutoConnect
     internal const long FirstRetryMs = 5_000;
     internal const long MaxRetryMs = 300_000;
     internal const double JitterShare = 0.25;
+    internal const int RefusalsForPairing = 3;
 
     private readonly ConfigStore _cfg;
     private readonly ILogger _log;
@@ -55,6 +56,7 @@ public sealed partial class AdbAutoConnect
         public LinkState State = LinkState.Off;
         public string? Via;
         public int Failures;
+        public int Refusals; // fork patch: how many of those failures were the phone dropping the connection (see Failed)
         public long NextAt;
         public string? ErrorKind;
         public bool EverConnected;
@@ -366,13 +368,16 @@ public sealed partial class AdbAutoConnect
             if (kind == "notPaired") { Failed(phone, LinkState.AuthFailed, kind, MaxRetryMs); return; }
             // the phone may be on another port (Wireless debugging turned off and on), or at another address: ask mDNS
             lock (_lock) if (Current(phone, out var live)) SetState(phone, live, LinkState.Discovering, null);
+            var refusedElsewhere = false;
             foreach (var found in await DiscoverAsync(adb, phone.HwSerial, ct))
             {
                 if (found == phone.Endpoint || found == bad) continue;
                 var again = await ConnectAndCheckAsync(adb, phone, found, ct);
                 if (again is null) { Connected(phone, found); return; }
                 if (again == "notPaired") { Failed(phone, LinkState.AuthFailed, again, MaxRetryMs); return; }
+                refusedElsewhere |= again == "refused";
             }
+            if (refusedElsewhere) kind = "refused";
             Failed(phone, kind == "identityMismatch" ? LinkState.IdentityMismatch : LinkState.Reconnecting, kind, null);
         }
         catch (OperationCanceledException) { } // forgotten, disconnected, turned off, or the agent is stopping
@@ -423,14 +428,16 @@ public sealed partial class AdbAutoConnect
         string output;
         try { output = await Run(adb, ["connect", endpoint], ct); }
         catch (TimeoutException) { return "unreachable"; }
+        if (WifiAdb.Refused(output)) return "refused";
         if (WifiAdb.ConnectFailure(output) is { } kind) return kind;
         // whoever answers at an address is not trusted for it: the serial number must be the remembered one
         var serial = (await Run(adb, ["-s", endpoint, "shell", "getprop", "ro.serialno"], ct)).Trim();
         if (serial == phone.HwSerial) return null;
         try { await Run(adb, ["disconnect", endpoint], ct); }
         catch (Exception ex) when (ex is IOException or TimeoutException) { }
-        // an empty or unreadable getprop (e.g. device offline right after connect) is transient, not another device
-        if (!IsHwSerial(serial)) return "unreachable";
+        // an empty or unreadable getprop (e.g. device offline right after connect) is transient, not another device.
+        // Fork patch: "connectFailed", not "unreachable": it answered, so it doesn't restart the count of refusals (Failed)
+        if (!IsHwSerial(serial)) return "connectFailed";
         _log.LogWarning("Wi-Fi ADB: another device answered at {Address}; disconnected", endpoint);
         lock (_lock) if (Current(phone, out var live) && endpoint == phone.Endpoint) live.BadEndpoint = endpoint;
         return "identityMismatch";
@@ -502,6 +509,14 @@ public sealed partial class AdbAutoConnect
         lock (_lock)
         {
             if (!Current(phone, out var live)) return;
+            // fork patch: one dropped connection can be the network's doing; from the third on it is the pairing. The waits stay
+            // the growing ones, so a phone paired again comes back by itself.
+            if (live.Failures == 0) live.Refusals = 0;
+            if (kind == "refused")
+            {
+                (state, kind) = ++live.Refusals >= RefusalsForPairing ? (LinkState.AuthFailed, "notPaired") : (state, "connectFailed");
+            }
+            else if (kind != "connectFailed") live.Refusals = 0;
             live.Failures++;
             live.ErrorKind = kind;
             live.NextAt = AdbReverse.Clock() + Jittered(waitMs ?? RetryMs(live.Failures));
