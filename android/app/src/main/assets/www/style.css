@@ -3831,6 +3831,14 @@ body.controls-left #approval.with-always .ap-btn, body.controls-right #approval.
 .w-lyrics:not(.timed):not(.plain) .ly-note { margin: auto; }
 .ly-credit { position: absolute; right: 10px; top: 9px; font-size: 9px; letter-spacing: .1em; color: var(--dim); }
 [dir="rtl"] .ly-credit { right: auto; left: 10px; }
+/* fork: the sung line's translation under a Lyric style; two lines' room is kept, so the stage does not jump */
+.ly-under { flex: none; position: relative; z-index: 2; height: 2.5em; display: flex; align-items: center; justify-content: center; overflow: hidden; text-align: center; text-wrap: balance;
+  font-size: calc(21px * var(--ls)); line-height: 1.25; font-weight: 600; color: rgba(255, 255, 255, .78); }
+.ly-under[hidden] { display: none; }
+/* Sing: the translation right under the sung line, in the place of the next one */
+.w-lyrics.lk-sing.with-tr { justify-content: center; }
+.w-lyrics.lk-sing.with-tr .ly-list { flex: 0 1 auto; padding: 8px 0; }
+.w-lyrics.lk-sing.with-tr .sg-cur:not(.intro) + .sg-next { display: none; }
 /* ---- Synced lyrics, Lyric style (widgets/lyric-styles.js) ----
    The looks are adapted from backlit (https://github.com/VedSoni-dev/backlit), MIT licence, Copyright (c) 2026 VedSoni-dev:
    plain DOM instead of React, container units for the viewport's, r, g, b triplets (--c0-rgb ...) in place of color-mix(), system fonts. */
