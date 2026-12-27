@@ -632,6 +632,9 @@ public sealed class ConfigLoadTests : IDisposable
         ["DisplayConfig.OpenOnConnect"] = "the phone's screen",
         ["DisplayConfig.ProximityWake"] = "the phone's screen",
         ["DisplayConfig.ShowSeconds"] = "the panel's look",
+        ["DisplayConfig.TouchVibration"] = "the phone's feedback", // fork patch
+        ["PcPowerConfig.Overlay"] = "the panel's look while the PC is off", // fork patch
+        ["PcPowerConfig.Watch"] = "how often the phone reads the PC's power card", // fork patch
         ["DisplayConfig.Vibrate"] = "the phone's feedback",
         ["DisplayConfig.VibratePageWrap"] = "the phone's feedback",
         ["DisplayConfig.VolumeKeys"] = "the phone's keys",
