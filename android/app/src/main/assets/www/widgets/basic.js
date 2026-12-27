@@ -504,6 +504,13 @@ W.media = {
     box.classList.toggle('media-artwork-fit', o.artworkFit === 'fit');
     for (const size of ['large', 'xlarge', 'none']) box.classList.toggle('media-btn-' + size, o.buttonSize === size);
     box.classList.toggle('media-no-volume', o.showVolume === false); // the volume row and its mute button stay out
+    // fork: every part of the card can be hidden in this widget alone; the classes let the layout close up (style.css)
+    const subParts = (m) => [o.showArtist !== false && m.artist, o.showAlbum !== false && m.album].filter(Boolean).join(' · ');
+    const noTitle = o.showTitle === false, noSub = o.showArtist === false && o.showAlbum === false;
+    const listens = o.listen === true && !!(page?.id && w?.id);
+    for (const [name, on] of [['no-art', o.showArt === false], ['no-title', noTitle], ['no-sub', noSub], ['no-text', noTitle && noSub],
+      ['no-source', o.showSource === false], ['no-progress', o.showProgress === false], ['has-listen', listens],
+      ['no-controls', o.buttonSize === 'none' && o.showVolume === false && !listens]]) box.classList.toggle('media-' + name, on);
     const q = (s) => box.querySelector(s);
     const perApp = o.volume === true; // the app's own volume only when this widget opts in (off by default: master volume)
     const source = ['auto', 'auto-phone', 'phone', 'pc'].includes(o.source) ? o.source : 'auto';
@@ -527,7 +534,7 @@ W.media = {
     q('.m-top').append(serviceLogo); // in the cover's row: its top and right edges line up with the cover and the bar
     let serviceSvg = '';
     const showService = (m) => {
-      const svg = o.serviceLogo === false || !m ? '' : serviceLogoSvg(m);
+      const svg = o.showSource === false || o.serviceLogo === false || !m ? '' : serviceLogoSvg(m);
       if (svg === serviceSvg) return;
       serviceSvg = svg;
       serviceLogo.innerHTML = svg;
@@ -1101,7 +1108,7 @@ W.media = {
         sourceIcon.innerHTML = sourceIcons[m.app] || '';
         showService(m);
         showTitle(m.idle ? t('w.nothingPlaying') : (m.title || tp('Unknown track')));
-        q('.m-artist').textContent = m.idle ? t('w.pressToResume') : ([m.artist, m.album].filter(Boolean).join(' · ') || '—');
+        q('.m-artist').textContent = m.idle ? t('w.pressToResume') : (subParts(m) || '—');
         if (m.app === 'Internet Radio' && !(m.durMs > 0)) {
           setFill(m.playing ? '100%' : '0', false);
           q('.m-pos').textContent = fmtTime(m.posMs || 0);
