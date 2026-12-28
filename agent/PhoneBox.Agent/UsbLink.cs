@@ -85,9 +85,18 @@ public sealed partial class UsbLink(int port, string pin)
     internal string ViaOf(string? authorization)
     {
         var used = _keys.Where(k => Lan.Matches(authorization, k.Value)).Select(k => k.Key).ToArray();
-        if (used.Length == 0) used = SerialsOf(authorization);
-        return used.Length > 0 && used.All(AgentConfig.IsNetworkSerial) ? "Wi-Fi" : "USB";
+        return Name(used.Length > 0 ? used : SerialsOf(authorization)) ?? "USB";
     }
+
+    /// <summary>
+    /// The same for a phone whose live stream runs over the Wi-Fi port, where it shows no USB key: its other requests may
+    /// already use the tunnel while that stream stays open. Null when the phone has no tunnel now, or never used it.
+    /// </summary>
+    internal string? ViaOfDevice(string deviceId) =>
+        Name([.. _keys.Keys.Where(s => _devicesBySerial.TryGetValue(s, out var ids) && ids.Contains(deviceId, StringComparer.Ordinal))]);
+
+    private static string? Name(string[] serials) =>
+        serials.Length == 0 ? null : serials.All(AgentConfig.IsNetworkSerial) ? "Wi-Fi" : "USB";
 
     /// <summary>
     /// Whether a USB serial may register a key at all (see <see cref="UsbTrust"/>): the agent's round never reads the key

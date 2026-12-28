@@ -1945,7 +1945,8 @@ app.MapGet("/api/stream", async (HttpContext ctx, PushStore push, SessionMonitor
             }
             if (tickDue)
             {
-                if (overAdb && Via() is var link && link != lastVia)
+                // also on a stream that came over the Wi-Fi port: the app's other requests move to the tunnel before it does
+                if (isPhone && (overAdb ? Via() : usb.ViaOfDevice(device)) is { } link && link != lastVia)
                 {
                     lastVia = link;
                     await Send("link", new { via = link == "USB" ? "usb" : "wifi" });
