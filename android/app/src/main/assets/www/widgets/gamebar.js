@@ -22,6 +22,11 @@ const svg = (paths) => {
 const BACK = '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>';
 /** A recording the folder stopped showing for this long has ended (stopped on the PC, or the game closed). */
 const GONE_MS = 9000;
+/** After Stop the folder still says "recording" for some seconds: the video was written until just now. A recording that
+ *  began before the tap is not shown for this long; past it, the Game Bar never stopped, and it is shown again. */
+const STOPPING_MS = 15_000;
+/** When Stop was last tapped. The PC has one Game Bar, and a widget is made anew when its page is shown again. */
+let stoppedAt = 0;
 
 W.gamebar = {
   needs: ['tick'],
@@ -49,8 +54,12 @@ W.gamebar = {
 
     const load = () => api('/gamebar?widget=' + key, 'GET', 6000).then((r) => {
       data = r; problem = '';
-      if (r.recording) { since = r.recording.since; seenAt = Date.now(); local = false; }
-      else if (since && !local && Date.now() - seenAt > GONE_MS) since = 0;
+      const now = Date.now(), run = r.recording;
+      // when it began on this phone's clock, which may differ from the PC's; a slower answer doesn't move the timer
+      const began = !run ? 0 : typeof run.elapsed === 'number' ? now - run.elapsed : run.since;
+      const stopping = run && began < stoppedAt && now - stoppedAt < STOPPING_MS;
+      if (run && !stopping) { if (!since || Math.abs(began - since) > 1500) since = began; seenAt = now; local = false; }
+      else if (since && !local && now - seenAt > GONE_MS) since = 0;
       return true;
     }, (e) => { problem = e?.status === 404 ? 'panel.gb.notHere' : 'w.unavailable'; return false; });
     const loadMic = () => showMic && !micBusy ? deckState().then((d) => {
@@ -84,7 +93,7 @@ W.gamebar = {
       haptic();
       const wasOn = !!since;
       if (!(await press('record'))) return;
-      if (wasOn) { since = 0; local = false; } else { since = Date.now(); local = true; seenAt = Date.now(); }
+      if (wasOn) { since = 0; local = false; stoppedAt = Date.now(); } else { since = Date.now(); local = true; seenAt = Date.now(); }
       lastKey = ''; render();
       setTimeout(() => load().then(render), 2500);
     });
