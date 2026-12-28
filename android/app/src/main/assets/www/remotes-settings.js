@@ -105,18 +105,18 @@
   // ---------------------------------------------------------------- Philips Hue
   function renderHue() {
     const hue = cfg.hue ??= {};
-    if (document.activeElement !== $('hueHost')) $('hueHost').value = hue.host || $('hueHost').value;
+    if (document.activeElement !== $('hueWidgetHost')) $('hueWidgetHost').value = hue.host || $('hueWidgetHost').value;
     $('hueLink').textContent = t(hue.bridgeId ? 's.hue.relink' : 's.hue.link');
-    if (!$('hueState').textContent) $('hueState').textContent = hue.bridgeId ? t('s.hue.linked') : '';
+    if (!$('hueWidgetState').textContent) $('hueWidgetState').textContent = hue.bridgeId ? t('s.hue.linked') : '';
   }
   $('hueFind').onclick = async () => {
-    $('hueState').textContent = t('s.ac.finding');
+    $('hueWidgetState').textContent = t('s.ac.finding');
     const j = await post('/api/hue/find').catch(() => ({}));
-    if (j.bridges?.length) $('hueHost').value = j.bridges[0].host;
-    $('hueState').textContent = j.bridges?.length ? t('s.hue.found', { name: j.bridges[0].name }) : t('s.hue.noneFound');
+    if (j.bridges?.length) $('hueWidgetHost').value = j.bridges[0].host;
+    $('hueWidgetState').textContent = j.bridges?.length ? t('s.hue.found', { name: j.bridges[0].name }) : t('s.hue.noneFound');
   };
   $('hueLink').onclick = async () => {
-    const host = $('hueHost').value.trim();
+    const host = $('hueWidgetHost').value.trim();
     $('hueLink').disabled = true;
     const until = Date.now() + 60_000;
     try {
@@ -124,14 +124,14 @@
         const j = await post('/api/hue/link', { host });
         if (j.ok) {
           cfg.hue = j.hue; changed();
-          $('hueState').textContent = await save() ? t('s.hue.linked') : t('s.couldNotSave');
+          $('hueWidgetState').textContent = await save() ? t('s.hue.linked') : t('s.couldNotSave');
           break;
         }
-        if (j.code !== 'press' || Date.now() > until) { $('hueState').textContent = j.code === 'press' ? t('s.hue.timeout') : errorOf(j, 'hue_'); break; }
-        $('hueState').textContent = t('s.hue.press');
+        if (j.code !== 'press' || Date.now() > until) { $('hueWidgetState').textContent = j.code === 'press' ? t('s.hue.timeout') : errorOf(j, 'hue_'); break; }
+        $('hueWidgetState').textContent = t('s.hue.forkPress');
         await new Promise((r) => setTimeout(r, 2000));
       }
-    } catch (_) { $('hueState').textContent = t('s.battery.tuya.failed'); }
+    } catch (_) { $('hueWidgetState').textContent = t('s.battery.tuya.failed'); }
     $('hueLink').disabled = false;
   };
 
