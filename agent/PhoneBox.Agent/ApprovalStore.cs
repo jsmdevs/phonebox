@@ -72,10 +72,11 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log, 
 
     public static bool PhoneConnected => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Interlocked.Read(ref PhoneLastSeen) < 5000;
 
-    /// <summary>How the phone reaches the agent right now: "USB" (adb), "Wi-Fi" (a live stream from the phone in the last
-    /// few seconds, over Wi-Fi or Tailscale), or null when it does not. The settings badge, the tray and the macOS menu bar
+    /// <summary>How the phone reaches the agent right now: "USB" (adb on a cable), "Wi-Fi" (adb by Wireless
+    /// debugging, or a live stream from the phone in the last few seconds, over Wi-Fi or Tailscale), or null when it does not. The settings badge, the tray and the macOS menu bar
     /// all go by this, so none of them says "waiting for phone" while the panel runs over Wi-Fi (#1161).</summary>
-    public static string? LinkVia(bool usb) => usb ? "USB" : PhoneConnected ? "Wi-Fi" : null;
+    public static string? LinkVia(bool usb, bool wirelessDebugging = false) =>
+        usb ? "USB" : wirelessDebugging || PhoneConnected ? "Wi-Fi" : null;
 
     /// <summary>The requests the phone can still answer; one past its expiry is left out even before it is cleaned up.
     /// A WorkBuddy card's project is read through today's title switch: the chat title is only sent while sharing is

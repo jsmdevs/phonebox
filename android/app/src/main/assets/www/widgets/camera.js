@@ -1,4 +1,4 @@
-import { $, API, BROWSER, D, I18n, PANEL_HEADERS, bridge, cfg, curPage, h, haptic, icon, loadConfig, pages, pushIsOn, t, toast, tp, tpv, transport } from '../main.js';
+import { $, API, BROWSER, D, I18n, PANEL_HEADERS, bridge, cfg, curPage, h, haptic, icon, loadConfig, pages, pushIsOn, t, toast, tp, tpv, transport, shownTransport } from '../main.js';
 import { W } from '../registry.js';
 import { trackpadLink } from './trackpad-link.js';
 import { canPlayNative, canPlayVideo, nativeScreenVideo, screenVideo } from './screen-video.js';
@@ -283,7 +283,7 @@ W.camera = {
         lastStats = st;
         meter.hidden = !st;
         if (!st) return;
-        const via = transport();
+        const via = shownTransport();
         const parts = [tpv('{fps} fps', { fps: st.fps })];
         if (!meterShort) {
           if (videoSize[1]) parts.push(`${videoSize[1]}p`);

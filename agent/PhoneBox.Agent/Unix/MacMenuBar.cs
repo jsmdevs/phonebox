@@ -263,7 +263,7 @@ internal static class MacMenuBar
         return
         [
             new("PhoneBox " + AppPaths.Version),
-            new("Waiting for a phone…", DynamicTitle: () => PhoneTitle(ApprovalStore.LinkVia(adb.Connected))),
+            new("Waiting for a phone…", DynamicTitle: () => PhoneTitle(ApprovalStore.LinkVia(adb.OnCable, adb.Connected))),
             MenuEntry.Separator,
             new("Open Settings", () => Open(settingsUrl), Key: ","),
             MenuEntry.Separator,

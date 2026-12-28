@@ -611,6 +611,10 @@ export const playConfiguredSound = (sound, volume, canPlay) => {
   );
 };
 export const transport = () => { try { return bridge ? bridge.transport() : ''; } catch (_) { return ''; } };
+// The same for people to read: Wireless debugging uses the tunnel of a USB cable, so the app says 'usb' for both and the
+// agent says which one it is (the stream's "link" event). What depends on the tunnel itself keeps asking transport().
+let tunnelVia = '';
+export const shownTransport = () => { const via = transport(); return via === 'usb' && tunnelVia === 'wifi' ? 'wifi' : via; };
 
 /** h('div', 'cls', child, 'text', [more]) */
 export function h(tag, cls, ...kids) {
@@ -1671,8 +1675,8 @@ document.fonts?.addEventListener?.('loadingdone', () => { lookCount++; });
 
 export function renderStatus(el, o = {}) {
   el.pbStatusOptions = o; // for onAppUpdate, which redraws the line at once
-  const via = transport();
-  const name = online ? (D.state?.host || 'PC') + (via === 'wifi' ? ' · ' + t('status.wiFi') : via === 'usb' ? ' · ' + t('status.usb') : '') : online === false ? t('panel.pcNotConnected') : t('panel.connecting');
+  const via = transport(), shown = shownTransport();
+  const name = online ? (D.state?.host || 'PC') + (shown === 'wifi' ? ' · ' + t('status.wiFi') : shown === 'usb' ? ' · ' + t('status.usb') : '') : online === false ? t('panel.pcNotConnected') : t('panel.connecting');
   const kids = [h('span', 'dot ' + (online ? 'on' : online === false ? 'off' : '')), h('span', null, name)];
   const bat = phoneBattery();
   if (bat) kids.push(h('span', 'sep', '·'), h('span', null, bat));
@@ -7239,6 +7243,7 @@ window.onAgentStream = (event, data) => {
   try { d = JSON.parse(data); } catch (_) { return; }
   if (event === 'state') { applyState(d); for (const e of evPre || []) evOffer(e); evPre = null; }
   else if (event === 'work') applyWork(d);
+  else if (event === 'link') { if (d.via !== tunnelVia) { tunnelVia = d.via; emit('state'); } }
   else if (event === 'spectrum') window.dispatchEvent(new CustomEvent('phonebox-spectrum', { detail: d }));
   else if (event === 'event') { if (evPre) { evPre.push(d); if (evPre.length > 100) evPre.shift(); } else evOffer(d); }
 };

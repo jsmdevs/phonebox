@@ -175,6 +175,8 @@ public sealed partial class AdbReverse(ConfigStore cfg, ILogger<AdbReverse> log,
     private volatile IReadOnlyDictionary<string, string> _hwView = new Dictionary<string, string>();
 
     public bool Connected => _devices.Length > 0;
+    /// <summary>A connected phone is on a cable, not on Wireless debugging (which <see cref="Connected"/> counts too).</summary>
+    public bool OnCable => _devices.Any(d => !AgentConfig.IsNetworkSerial(d));
     /// <summary>Why the phone is missing from adb although it reports in over Wi-Fi (see <see cref="UsbDoctor"/>), or null.</summary>
     public string? UsbProblem => UsbDoctor.Diagnose(ChargeGuard.LastReport, Connected, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     private string? _lastProblem;

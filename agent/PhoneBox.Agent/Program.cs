@@ -953,8 +953,9 @@ app.MapGet("/api/info", (AdbReverse adb, ConfigStore cfg, SystemMonitor monitor,
     adb = AdbReverse.FindAdb(cfg.Get().AdbPath),
     scrcpy = ScrcpyMirror.FindProgram() is not null,
     // USB (adb) or a live stream from the phone in the last few seconds, which covers Wi-Fi / Tailscale too
-    connected = ApprovalStore.LinkVia(adb.Connected) is not null,
-    via = ApprovalStore.LinkVia(adb.Connected),
+    connected = ApprovalStore.LinkVia(adb.OnCable, adb.Connected) is not null,
+    via = ApprovalStore.LinkVia(adb.OnCable, adb.Connected),
+    overAdb = adb.Connected, // by cable or Wireless debugging: adb can wake the phone and open the panel
     devices = adb.AllDevices,
     // one entry per phone with its name (the name set on the phone, else its model), read in the background (#951)
     deviceEntries = adb.DeviceEntries().Select(e => new { serial = e.Serial, serials = e.Serials, name = e.Name, model = e.Model, hw = e.Hw }),
@@ -1948,7 +1949,10 @@ app.ForPhone("the live events").MapGet("/api/stream", async (HttpContext ctx, Pu
     var isPhone = RequestGate.FromPhone(ctx) && ctx.Request.Headers.ContainsKey("X-PhoneBox-App");
     var device = ctx.Request.Headers["X-PhoneBox-Device"].ToString();
     var isIos = RequestGate.IsIosApp(ctx.Request.Headers);
-    var via = ctx.Connection.LocalPort == usb.Port ? "USB" : ctx.Connection.LocalPort == Port ? "local" : "Wi-Fi";
+    var overAdb = streamPort == usb.Port;
+    // by cable or by Wireless debugging: the same tunnel, so the app cannot tell them apart and is told (see "link" below)
+    string Via() => overAdb ? usb.ViaOf(streamAuth) : streamPort == Port ? "local" : "Wi-Fi";
+    var via = Via();
     log.LogInformation("live stream opened ({Who}, {Via})", isPhone ? "phone" : "other client", via);
     ctx.Response.ContentType = "text/event-stream";
     ctx.Response.Headers["X-Accel-Buffering"] = "no";
@@ -1976,6 +1980,7 @@ app.ForPhone("the live events").MapGet("/api/stream", async (HttpContext ctx, Pu
     {
         var seq = push.Seq;
         var lastWork = "";
+        var lastVia = "";
         var next = 0L;
         var lastSpec = 0L;
         var lastState = 0L;
@@ -2005,6 +2010,11 @@ app.ForPhone("the live events").MapGet("/api/stream", async (HttpContext ctx, Pu
             }
             if (tickDue)
             {
+                if (overAdb && Via() is var link && link != lastVia)
+                {
+                    lastVia = link;
+                    await Send("link", new { via = link == "USB" ? "usb" : "wifi" });
+                }
                 if (tick++ % 2 == 0)
                 {
                     var cfg = configStore.Get();
@@ -2039,7 +2049,7 @@ app.ForPhone("the live events").MapGet("/api/stream", async (HttpContext ctx, Pu
         StateSignal.Changed -= OnPoke;
         log.LogInformation("live stream closed ({Via})", via);
         // the phone lost its USB link: its adb reverse rule may be gone, so the next adb round asks for it again (#1620)
-        if (via == "USB" && !life.ApplicationStopping.IsCancellationRequested) adbReverse.Recheck();
+        if (overAdb && !life.ApplicationStopping.IsCancellationRequested) adbReverse.Recheck();
     }
 });
 
@@ -2526,6 +2536,7 @@ app.MapGet("/api/phones", (ConfigStore cfg, AdbReverse adb, UsbLink usbLink) =>
         lastSeen = s?.LastSeen,
         via = s?.Via,
         adbConnected = usbLink.SerialsForDevice(id).Any(attached.Contains),
+        overAdb = s?.OverAdb ?? false,
         webView = s?.WebView,
         appVersion = s?.AppVersion,
         viewport = s?.Viewport,
