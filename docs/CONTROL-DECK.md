@@ -127,7 +127,8 @@ A liked song plays with the liked songs after it on the same page.
   `user-library-read`. They are asked for only while a Spotify library widget is on an enabled page, so an account
   connected before shows "Reconnect Spotify to allow playlists" on the widget and in **Control Deck › Spotify connection**:
   press **Connect Spotify** once more. A Spotify connection without the widget keeps its old scopes.
-- What reaches the phone: an id, a name, the artist (or the playlist's owner) and a cover from `i.scdn.co`, 50 items a
+- What reaches the phone: an id, a name, the artist (or the playlist's owner) and a cover from Spotify's image
+  servers (under `scdn.co` and `spotifycdn.com`), 50 items a
   page, at most 250 playlists and 500 tracks in a list. The agent reuses a page for a minute and keeps it in memory for
   up to 15 minutes for the play check below (less if the cache fills up or the account changes); nothing is written to
   disk.

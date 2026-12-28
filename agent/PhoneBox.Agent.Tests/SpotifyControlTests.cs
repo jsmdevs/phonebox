@@ -80,6 +80,28 @@ public sealed class SpotifyControlTests
         Assert.Null(track["image"]);
     }
 
+    [Theory]
+    [InlineData("https://i.scdn.co/image/ab67706f000000029aaef61be2e29b952f8ae42e", true)]
+    [InlineData("https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84", true)]
+    [InlineData("https://thisis-images.spotifycdn.com/37i9dQZF1DZ06evO2zJOi2-default.jpg", true)]
+    [InlineData("https://mosaic.scdn.co/640/ab67616d0000b273", true)]
+    [InlineData("https://evilscdn.co/image/abc", false)]
+    [InlineData("https://evilspotifycdn.com/image/abc", false)]
+    [InlineData("https://i.scdn.co.evil.example/image/abc", false)]
+    [InlineData("https://user@i.scdn.co/image/abc", false)]
+    [InlineData("https://i.scdn.co:8443/image/abc", false)]
+    [InlineData("http://image-cdn-ak.spotifycdn.com/image/abc", false)]
+    [InlineData("https://image-cdn-ak.spotifycdn.com/image/abc?x=1", false)]
+    public void PlaylistCoversComeFromAnyOfSpotifysImageServers(string url, bool shown)
+    {
+        var playlist = SpotifyControl.PlaylistOf(new JsonObject
+        {
+            ["uri"] = "spotify:playlist:0000000000000000000001", ["name"] = "Mix",
+            ["images"] = new JsonArray(new JsonObject { ["url"] = url, ["width"] = null }),
+        })!;
+        Assert.Equal(shown ? url : null, playlist["image"]?.GetValue<string>());
+    }
+
     [Fact]
     public void EpisodesUseTheShowNameAndTheirOwnImages()
     {

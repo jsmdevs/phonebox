@@ -347,9 +347,10 @@ public sealed partial class SpotifyControl : IDisposable
         return new JsonObject { ["id"] = item["uri"]?.DeepClone(), ["name"] = item["name"]?.DeepClone(), ["artist"] = artist, ["image"] = cover };
     }
 
-    /// <summary>Only covers on Spotify's image server reach the phone, which loads them itself.</summary>
-    internal static bool CoverUrl(string? url) => url is not null && url.Length <= 200
-        && System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://i\.scdn\.co/image/[A-Za-z0-9]+\z");
+    /// <summary>Only covers on Spotify's image servers reach the phone, which loads them itself. Songs use i.scdn.co; playlist
+    /// covers also come from other hosts under scdn.co and spotifycdn.com (uploaded pictures, mosaics, Spotify's own mixes).</summary>
+    internal static bool CoverUrl(string? url) => url is not null && url.Length <= 300
+        && System.Text.RegularExpressions.Regex.IsMatch(url, @"\Ahttps://(?:[a-z0-9-]+\.)+(?:scdn\.co|spotifycdn\.com)/[A-Za-z0-9/_.-]+\z");
 
     /// <summary>The playing context when a track can be started inside it: Spotify takes an offset only in a playlist or an album.</summary>
     internal static string? ContextUri(JsonNode? uri) =>
