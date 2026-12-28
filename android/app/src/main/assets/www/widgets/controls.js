@@ -1716,8 +1716,8 @@ integrationWidget('obs-transition', 'OBS transition', 'obs', (root,data,send)=>{
 integrationWidget('obs-camera', 'OBS virtual camera', 'obs', (root,data,send)=>{
   const b=button(data.cameraActive?tp('Stop virtual camera'):tp('Start virtual camera'),()=>send('camera'));b.disabled=!data.cameraAvailable;root.append(b);
 }, (d) => [d.connected, d.error, d.cameraAvailable, d.cameraActive]);
-// Spotify's image server only (the agent passes nothing else); the phone loads covers itself while the option is on.
-const SPOTIFY_COVER = /^https:\/\/i\.scdn\.co\/image\/[A-Za-z0-9]+$/;
+// Spotify's image servers only (the agent passes nothing else); the phone loads covers itself while the option is on.
+export const SPOTIFY_COVER = /^https:\/\/(?:[a-z0-9-]+\.)+(?:scdn\.co|spotifycdn\.com)\/[A-Za-z0-9/_.-]+$/;
 function spotifyCover(url, o) {
   if (o.covers === false) return null; // no cover column at all: more room for the titles
   const c = h('span','sq-cover');
