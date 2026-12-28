@@ -9,6 +9,7 @@ import { onScreen, whenInView } from './in-view.js';
 // a look is drawn this far ahead of the clock: the frame that shows a word comes a moment after the one that decides on it
 const STAGE_LEAD_MS = 120;
 const FILL_DRIFT_MS = 350; // the word that is filling is started again when the song's place is this far from where its fill has got to
+const BROWSE_MS = 4000; // fork: lyrics moved by hand go back to the sung line this long after the last touch
 const FALLBACK_COLOURS = ['#ff2fb3', '#8f3dff', '#ff5a7a']; // a song with no cover, or one that cannot be read
 
 let gpu = null;
@@ -395,7 +396,7 @@ W.lyrics = {
     const noCover = () => ({ id: '', url: '', colours: null, state: 'none' }); // state: wait (looking for it), ok, none
     let cover = noCover();
     let stage = null, stageAt = -2, stageN = 0, stageFill = null, sizeW = 0, sizeH = 0, tickTimer = 0, haze = null, hazeKey = '';
-    let destroyed = false, lastPos = -1, seekSeenAt = null, jumped = false, frozenFill = false, posLostAt = 0, coverTimer = 0, songNow = '', songAlbum = '', songDur = 0;
+    let destroyed = false, lastPos = -1, seekSeenAt = null, jumped = false, frozenFill = false, unseen = false, posLostAt = 0, coverTimer = 0, songNow = '', songAlbum = '', songDur = 0;
     let track = '', result = null, lines = [], words = null, rows = [], shown = -2, loading = false, retryAt = 0, timedShown = null, requestGen = 0;
     // fork: the translations by original line (only lines whose translation says something new), and the answer's status
     let tr = null, trStatus = '', trRetryAt = 0, trGen = 0, trFails = 0, trSlow = false;
@@ -438,7 +439,43 @@ W.lyrics = {
       if (under.textContent !== text) under.textContent = text;
       say(trNote());
     };
+    // fork: a swipe (or the wheel) through timed lyrics holds them still, so a line can be found and tapped; left alone for a
+    // while they go back to the line being sung. The list and Scroll have the whole song to move through, the other styles do not.
+    let browsing = false, browseTimer = 0, touching = false;
+    const scroller = () => (stage ? stage.scroller() : rows.length ? list : null);
+    const endBrowse = (back) => {
+      clearTimeout(browseTimer);
+      if (!browsing) return;
+      browsing = false;
+      if (stage) stage.setBrowsing(false); else if (back) follow(true);
+    };
+    const browse = () => {
+      const el = scroller();
+      if (!el || el.scrollHeight <= el.clientHeight + 1) return;
+      if (!browsing) { browsing = true; if (stage) stage.setBrowsing(true); }
+      clearTimeout(browseTimer);
+      browseTimer = setTimeout(() => { if (touching) browse(); else endBrowse(true); }, BROWSE_MS);
+    };
+    list.addEventListener('touchstart', (e) => {
+      const at = e.touches[0], x = at.clientX, y = at.clientY, on = e.target;
+      touching = true;
+      if (browsing) browse();
+      const move = (ev) => {
+        const dx = Math.abs(ev.touches[0].clientX - x), dy = Math.abs(ev.touches[0].clientY - y);
+        if (browsing || (dy > 8 && dy > dx)) browse(); // a sideways swipe turns the page
+      };
+      const end = () => {
+        touching = false;
+        if (browsing) browse(); // the wait counts from here
+        on.removeEventListener('touchmove', move); on.removeEventListener('touchend', end); on.removeEventListener('touchcancel', end);
+      };
+      // on the touched element itself: its line may be drawn again under the finger, and its events would not reach the list then
+      on.addEventListener('touchmove', move, { passive: true }); on.addEventListener('touchend', end); on.addEventListener('touchcancel', end);
+    }, { passive: true });
+    list.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) browse(); }, { passive: true });
+    list.addEventListener('scroll', () => { if (browsing) browse(); }, { capture: true, passive: true }); // still rolling after the finger left
     const paintWords = () => {
+      endBrowse(false);
       rows = []; shown = -2; timedShown = null; seekable = null;
       stage = null; stageAt = -2; stageN = 0; stageFill = null; sizeW = 0; sizeH = 0; lastPos = -1;
       if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
@@ -539,6 +576,7 @@ W.lyrics = {
       const ms = Math.round(Math.max(0, Math.min(Number(media.durMs), lines[i].ms - offsetFor(perPlayer, media.app, offset))));
       haptic();
       // like the media bar: the new position stays until the agent's next samples have caught up with it
+      endBrowse(false);
       seekMedia(ms);
       api('/media/seek?ms=' + ms, 'POST').catch(() => {});
       follow(true);
@@ -631,6 +669,7 @@ W.lyrics = {
       // is not the one on top. Its endless animations stop too (the rest class), as does the word that is filling while the song is paused.
       const seen = !idle() && !nightOn && pulseShown(box);
       box.classList.toggle('rest', !seen || !media.playing);
+      if (!seen) unseen = true; else if (unseen) { unseen = false; stage.resize(); } // fork: a scroller that was not laid out lost its place
       if (!seen) { if (stageFill && stageFill.playing) frozenFill = true; if (media.playing && !idle() && !nightOn) schedule(1000); return; } // looked at again in a second, or at the next update
       const pos = position();
       const at = lyricAt(lines, pos);
@@ -687,6 +726,7 @@ W.lyrics = {
       if (at === shown && !jump) return;
       shown = at;
       rows.forEach((r, i) => { r.classList.toggle('now', i === at); r.classList.toggle('past', i < at); });
+      if (browsing) return; // fork: the line is lit, but the list stays where the user moved it
       const el = rows[Math.max(0, at)];
       const top = el.offsetTop - list.clientHeight / 2 + el.offsetHeight / 2;
       if (jump) list.scrollTop = top; else list.scrollTo?.({ top, behavior: scrollBehavior() });
@@ -778,7 +818,7 @@ W.lyrics = {
         posLostAt = 0;
         if (kind === 'fast' || kind === 'state') follow();
       },
-      destroy() { destroyed = true; if (tickTimer) clearTimeout(tickTimer); tickTimer = 0; document.removeEventListener('visibilitychange', onVisible); resetCover(); },
+      destroy() { destroyed = true; clearTimeout(browseTimer); if (tickTimer) clearTimeout(tickTimer); tickTimer = 0; document.removeEventListener('visibilitychange', onVisible); resetCover(); },
     };
   },
 };
