@@ -4911,6 +4911,7 @@ body.wear-fade .card { border-color: color-mix(in srgb, var(--line) calc(100% - 
 .hold-slider[hidden] { display: none !important; }
 .hold-slider > input[type="range"] { display: block; position: static !important; box-sizing: border-box; width: 100% !important; height: 100% !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; margin: 0 !important; flex: none !important; pointer-events: none; }
 .hold-slider-guard { position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; touch-action: pan-x pan-y; cursor: pointer; }
+.hold-slider.lt-range { flex: 1; min-width: 0; height: 28px; } /* the Lights widget sizes its sliders as input.lt-range, which the wrapper is not */
 
 /* ---------------------------------------------------------------- Game Bar widget (fork patch) */
 .w-gamebar { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px; }

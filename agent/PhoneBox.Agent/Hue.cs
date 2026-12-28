@@ -38,7 +38,7 @@ public sealed class HueConfig
 /// <param name="Bri">1 to 100; how bright it is, or will be when it is turned on.</param>
 /// <param name="Ct">Whether its white can be warmer or colder.</param>
 /// <param name="Rgb">The colour it shows ("#rrggbb").</param>
-public sealed record HueLight(string Id, string Name, bool On, int Bri, bool Dims, bool Color, bool Ct, string Rgb, bool Reachable);
+public sealed record HueWidgetLight(string Id, string Name, bool On, int Bri, bool Dims, bool Color, bool Ct, string Rgb, bool Reachable);
 public sealed record HueRoom(string Id, string Name, bool On, int Bri, bool Dims, bool Color, bool Ct, string Rgb, bool Reachable)
 {
     public IReadOnlyList<string> Lights { get; init; } = [];
@@ -215,7 +215,7 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
                 rooms = rooms.Select(r => r with { Scenes = scenes.GetValueOrDefault(r.Id) ?? [] }).ToList();
                 value = new { configured = true, error = (string?)null, code = (string?)null, rooms, lights };
             }
-            catch (HueException ex) { value = new { configured = true, error = (string?)ex.Message, code = (string?)ex.Code, rooms = new List<HueRoom>(), lights = new List<HueLight>() }; }
+            catch (HueException ex) { value = new { configured = true, error = (string?)ex.Message, code = (string?)ex.Code, rooms = new List<HueRoom>(), lights = new List<HueWidgetLight>() }; }
             _cache = (key, DateTime.UtcNow, value);
             return value;
         }
@@ -320,9 +320,9 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
         finally { _gate.Release(); }
     }
 
-    internal static List<HueLight> Lights(JsonElement root)
+    internal static List<HueWidgetLight> Lights(JsonElement root)
     {
-        var list = new List<HueLight>();
+        var list = new List<HueWidgetLight>();
         if (root.ValueKind != JsonValueKind.Object) return list;
         foreach (var l in root.EnumerateObject())
         {
@@ -337,7 +337,7 @@ internal sealed class HueService(ConfigStore config, Func<string, string>? addre
 
     private static int Percent(JsonElement bri) => bri.TryGetInt32(out var n) ? Math.Clamp((int)Math.Round(n / 2.54), 1, 100) : 100;
 
-    internal static List<HueRoom> Rooms(JsonElement root, List<HueLight> lights)
+    internal static List<HueRoom> Rooms(JsonElement root, List<HueWidgetLight> lights)
     {
         var list = new List<HueRoom>();
         if (root.ValueKind != JsonValueKind.Object) return list;
