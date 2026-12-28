@@ -391,9 +391,10 @@ W.lyrics = {
     const plainToo = o.plain !== false;
     // Lyric style: the whole song as a list (as it always was), or one line at a time, or a stack of bubbles, with the sung
     // line's words landing one by one. Only timed lyrics with a position take a style; others stay a list or a page.
-    // fork: how the original's translation is shown under a style: at the bottom, changing at once ('now'), at the bottom with room
-    // and a soft change ('soft'), or under the sung line itself ('line', which only Scroll has a place for: 'soft' in the others)
-    const trLook = trMode !== 'both' ? '' : o.translateLook === 'line' && o.style === 'scroll' ? 'line' : ['soft', 'line'].includes(o.translateLook) ? 'soft' : 'now';
+    // fork: where the original's translation is shown under a style: at the bottom ('soft', the default), or under the sung line
+    // itself ('line', which only Scroll has a place for: 'soft' in the others)
+    const trLook = trMode !== 'both' ? '' : o.translateLook === 'line' && o.style === 'scroll' ? 'line' : 'soft';
+    const trTimed = o.translateTimed !== false; // fork: whether the translation's words light with the song, or its line is lit whole
     // fork: the style draws `view`: the song's lines, or with "Only the translation" the translated ones at the same times
     let view = [];
     let trCur = null; // fork: the sung line's translation: { i, text, el, set() } (translatedLine)
@@ -440,9 +441,7 @@ W.lyrics = {
     const paintUnder = () => {
       const on = !!(stage && trMode === 'both' && trLook !== 'line' && tr && Object.keys(tr).length);
       if (under.hidden === on) { under.hidden = !on; box.classList.toggle('with-tr', on); sizeW = 0; } // the stage has another height now: it is measured again
-      const text = on && stageAt >= 0 && lines[stageAt] ? trOf(lines[stageAt].text) || '' : '';
       if (trLook === 'soft') softUnder(on ? stageAt : -1);
-      else if (under.textContent !== text) under.textContent = text;
       say(trNote());
     };
     // fork: the sung line's translation as an element whose words light with the song (null: it has none)
@@ -451,7 +450,7 @@ W.lyrics = {
       if (!text) { trCur = null; return null; }
       if (trCur && trCur.i === i && trCur.text === text) return trCur.el;
       const { ws, span } = timingOf(i);
-      trCur = { i, text, ...translatedLine(h, text, o.translateTimed === false ? null : translatedWords(ws, lineWords(l.text), lineWords(text)), span, { rtl: scriptOf(text).rtl, drift: FILL_DRIFT_MS }) };
+      trCur = { i, text, ...translatedLine(h, text, trTimed ? translatedWords(ws, lineWords(l.text), lineWords(text)) : null, span, { rtl: scriptOf(text).rtl, drift: FILL_DRIFT_MS }) };
       return trCur.el;
     };
     // fork: the old translation fades out while the new one comes in
@@ -680,6 +679,8 @@ W.lyrics = {
     };
     const wordsAtLine = (i, pos) => {
       const l = lines[i], { ws, span } = viewTiming(i);
+      // fork: "Only the translation" without the song's timing: the whole line is sung from its start (Flash is one word at a time: it needs it)
+      if (!trTimed && trMode === 'only' && tr && look !== 'flash') return { n: ws.length + 1, ws, span };
       let n = 0;
       ws.forEach((w) => { if (pos >= l.ms + w.at * span) n++; });
       return { n, ws, span };
@@ -710,7 +711,7 @@ W.lyrics = {
       if (at >= 0 && lines[at].text) {
         const w = wordsAtLine(at, pos), l = lines[at];
         n = w.n;
-        if (n > 0) {
+        if (n > 0 && n <= w.ws.length) {
           const start = l.ms + w.ws[n - 1].at * w.span;
           const end = n < w.ws.length ? l.ms + w.ws[n].at * w.span : l.ms + w.span;
           const dur = Math.max(150, Math.min(end, start + 1600) - start);
