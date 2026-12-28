@@ -373,6 +373,76 @@ async function swipeUp(page, sel, px) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
+// fork: how the translation appears under a style, and a style for "Only the translation"
+const seekTo = (page, i) => page.evaluate((i) => document.querySelectorAll('.w-lyrics .sc-l:not(.head)')[i].click(), i);
+
+test('the translation as always: at the bottom, plain text', async ({ page }) => {
+  await showLyrics(page, { style: 'scroll', translate: 'both' });
+  await expect(page.locator('.ly-under')).toHaveText(/^ES: /);
+  await expect(page.locator('.ly-tl')).toHaveCount(0);
+});
+
+test('softly at the bottom: room under it, its words light with the song, the old line fades out', async ({ page }) => {
+  const errors = errorsOf(page);
+  await showLyrics(page, { style: 'scroll', translate: 'both', translateLook: 'soft' });
+  await expect(page.locator('.ly-under .ly-tl')).toHaveText(/^ES: /);
+  await expect(page.locator('.ly-under .cw.now')).toHaveCount(1);
+  await page.waitForTimeout(900);
+  const room = await page.evaluate(() => document.querySelector('.w-lyrics').getBoundingClientRect().bottom - document.querySelector('.ly-under .ly-tl').getBoundingClientRect().bottom);
+  expect(room).toBeGreaterThan(18);
+  await seekTo(page, 14);
+  await expect(page.locator('.ly-under .ly-tl.out')).toHaveCount(1);
+  await expect(page.locator('.ly-under .ly-tl:not(.out)')).toHaveText('ES: Echoes answer every time I call');
+  await expect(page.locator('.ly-under .ly-tl')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('softly under the sung line: it goes with its line, and the words can be left unlit', async ({ page }) => {
+  const errors = errorsOf(page);
+  await showLyrics(page, { style: 'scroll', translate: 'both', translateLook: 'line' });
+  await expect(page.locator('.sc-l.on .ly-tl')).toHaveText(/^ES: /);
+  await expect(page.locator('.ly-under')).toBeHidden();
+  await expect(page.locator('.sc-l.on .ly-tl .cw.now')).toHaveCount(1);
+  await seekTo(page, 14);
+  await expect(page.locator('.sc-l.on .ly-tl')).toHaveText('ES: Echoes answer every time I call');
+  await expect(page.locator('.ly-tl')).toHaveCount(1);
+  await page.waitForTimeout(1000);
+  const at = await page.evaluate(() => { const b = document.querySelector('.w-lyrics').getBoundingClientRect(), r = document.querySelector('.sc-l.on').getBoundingClientRect(); return (r.top + r.height / 2 - b.top) / b.height; });
+  expect(Math.abs(at - 0.42)).toBeLessThan(0.06);
+  await showLyrics(page, { style: 'scroll', translate: 'both', translateLook: 'line', translateTimed: false });
+  await expect(page.locator('.sc-l.on .ly-tl')).toHaveText(/^ES: /);
+  await expect(page.locator('.ly-tl .cw')).toHaveCount(0);
+  await showLyrics(page, { style: 'sing', translate: 'both', translateLook: 'line' }); // no place of its own there: at the bottom
+  await expect(page.locator('.ly-under .ly-tl')).toHaveText(/^ES: /);
+  expect(errors).toEqual([]);
+});
+
+test('only the translation takes the style, its words lighting with the song; the list stays a list', async ({ page }) => {
+  const errors = errorsOf(page);
+  await showLyrics(page, { style: 'scroll', translate: 'only' });
+  await expect(page.locator('.sc-l.on')).toHaveText(/^ES: /);
+  await expect(page.locator('.sc-l.on .cw.now')).toHaveCount(1);
+  await expect(page.locator('.sc-l', { hasText: 'Ooh, the line is open' })).toHaveText('Ooh, the line is open');
+  await expect(page.locator('.ly-under')).toBeHidden();
+  await seekTo(page, 14);
+  await expect(page.locator('.sc-l.on')).toHaveText('ES: Echoes answer every time I call');
+  await showLyrics(page, { style: 'list', translate: 'only' });
+  await expect(page.locator('.w-lyrics')).not.toHaveClass(/staged/);
+  await expect(page.locator('.ly-line.translated').first()).toHaveText(/^ES: /);
+  expect(errors).toEqual([]);
+});
+
+test('a translated word lights when the same share of the original is sung', async ({ page }) => {
+  await page.goto('/panel/');
+  const at = await page.evaluate(async () => {
+    const { translatedWords } = await import('/panel/widgets/lyric-translation.js');
+    const w = (...a) => a.map((at) => ({ text: 'x', glue: false, at }));
+    return [translatedWords(w(0, 0.8), w(0, 0.5), w(0, 0.25, 0.5, 0.75)).map((x) => x.at), translatedWords([], [], w(0, 0.5)).map((x) => x.at)];
+  });
+  expect(at[0].map((x) => +x.toFixed(3))).toEqual([0, 0.4, 0.8, 0.9]);
+  expect(at[1]).toEqual([0, 0.5]);
+});
+
 test.describe('moved by hand', () => {
   test.use({ hasTouch: true, isMobile: true });
   // where the lit line's middle is, as a share of the box
@@ -381,10 +451,10 @@ test.describe('moved by hand', () => {
     return (r.top + r.height / 2 - box.top) / box.height;
   }, line);
 
-  for (const [style, line, lit, scroller] of [['scroll', '.sc-l', '.sc-l.on', '.sc'], ['list', '.ly-line', '.ly-line.now', '.ly-list']]) {
-    test(`${style}: a swipe moves the lyrics, they wait, a tapped line plays from there, and untouched they go back`, async ({ page }) => {
+  for (const [style, line, lit, scroller, translateLook = 'now'] of [['scroll', '.sc-l', '.sc-l.on', '.sc'], ['list', '.ly-line', '.ly-line.now', '.ly-list'], ['scroll', '.sc-l', '.sc-l.on', '.sc', 'line']]) {
+    test(`${style}, translation ${translateLook}: a swipe moves the lyrics, they wait, a tapped line plays from there, and untouched they go back`, async ({ page }) => {
       const errors = errorsOf(page);
-      await showLyrics(page, { style, translate: 'both', background: 'cover' });
+      await showLyrics(page, { style, translate: 'both', translateLook, background: 'cover' });
       await page.waitForTimeout(1500);
       const home = await litAt(page, lit);
       const top = () => page.locator(scroller).evaluate((e) => e.scrollTop);

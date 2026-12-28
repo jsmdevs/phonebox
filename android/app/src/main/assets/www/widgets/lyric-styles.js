@@ -40,7 +40,7 @@ export function paintColours(box, colours) {
 
 /**
  * One style's stage. env: { h, lines, wordsOf(i) -> [{ t, text, glue }], colours(), art(), title(), artist(), seek(i) | null,
- * scriptOf(i) -> { rtl, complex }, center }. Returns { el, build(index, sung, fill), setSung(sung, fill), resize(), destroy() }:
+ * scriptOf(i) -> { rtl, complex }, center, translation(i) -> element | null (fork: Scroll draws it under the sung line) }. Returns { el, build(index, sung, fill), setSung(sung, fill), resize(), destroy() }:
  * build() draws the sung line (a new line animates in), setSung() only moves the words' past / now / next marks (again = true: the word being sung fills from a new place).
  */
 export function createStage(look, env) {
@@ -270,6 +270,9 @@ export function createStage(look, env) {
         markSeekable();
       }
       const S = shell.scroll;
+      // fork: where the lines near the sung one are before anything changes: with a translation under it they do not all move by the same way
+      const near = env.translation && !browsing ? S.lis.filter((_, i) => Math.abs(i - index) < 6) : [];
+      let before = near.map((li) => li.getBoundingClientRect().top);
       S.head.className = 'sc-l head' + (index < 0 ? ' on' : '');
       S.head.style.setProperty('--d', String(Math.min(6, index + 1)));
       S.lis.forEach((li, i) => {
@@ -278,15 +281,31 @@ export function createStage(look, env) {
         li.style.setProperty('--d', String(Math.min(6, Math.abs(i - index))));
         // the sung line is made again whenever the stage is built again (a tap on it, say): build() has cleared the word records
         if (lines[i].text && (on || S.live === i)) {
-          if (on) li.replaceChildren(words(groupsOf(i), 'cw')); else li.replaceChildren(lines[i].text);
+          // fork: its translation stays where it is until the next one takes over (put back in, its animations would start again)
+          for (const n of Array.from(li.childNodes)) if (n !== S.tr) n.remove();
+          li.prepend(on ? words(groupsOf(i), 'cw') : lines[i].text);
         }
       });
+      S.place = () => { // fork: the translation goes to the sung line, and fades where it was
+        if (!env.translation || browsing) return;
+        const el = env.translation(index), old = S.tr;
+        if (el === old) return;
+        if (old && old.parentNode) {
+          old.style.top = old.offsetTop + 'px';
+          old.classList.add('out');
+          setTimeout(() => old.remove(), 300);
+        }
+        if (el) S.lis[index].append(el);
+        S.tr = el;
+      };
+      S.place();
       S.live = index >= 0 && lines[index] && lines[index].text ? index : -1;
       // fork: the song is a real scroller, so a finger can move it. The sung line's place is set at once and the list then glides
       // there by a transform, from where it was on screen; while the user browses it stays where they left it.
       extra = () => {
         const H = S.root.clientHeight, li = S.ol.children[index + 1];
         if (!H || !li || browsing) return;
+        const was = before; before = null; // fork: only for the glide to this line, not for a later change of size
         if (S.height !== H) { // room above and below, so the first and the last line reach the sung line's place too
           S.height = H;
           S.ol.style.paddingTop = Math.round(H * 0.42) + 'px'; S.ol.style.paddingBottom = Math.round(H * 0.58) + 'px';
@@ -296,6 +315,15 @@ export function createStage(look, env) {
         S.root.scrollTop = Math.round(li.offsetTop + li.offsetHeight / 2 - H * 0.42);
         const by = S.root.scrollTop - from + moved;
         S.ol.style.transition = 'none';
+        if (was && near.length && 'translate' in S.ol.style) { // fork: each line glides from where it was (an older web view glides them as one)
+          S.ol.style.transform = 'none';
+          for (const l of near) { l.style.transition = 'none'; l.style.translate = '0 0'; }
+          const at = near.map((l) => l.getBoundingClientRect().top);
+          near.forEach((l, k) => { l.style.translate = `0 ${was[k] - at[k]}px`; });
+          void S.ol.offsetWidth;
+          for (const l of near) { l.style.transition = ''; l.style.translate = '0 0'; }
+          return;
+        }
         S.ol.style.transform = `translateY(${by}px)`;
         void S.ol.offsetWidth; // the start of the glide
         S.ol.style.transition = '';
@@ -344,8 +372,11 @@ export function createStage(look, env) {
       if (on === browsing) return;
       browsing = on;
       root.classList.toggle('browsing', on);
+      if (!on && shell.scroll && shell.scroll.place) shell.scroll.place();
       if (!on && extra) extra();
     },
+    /** fork: the translation arrived: under the sung line, if this style has it there. */
+    retranslate() { if (shell.scroll && shell.scroll.place) { shell.scroll.place(); if (extra) extra(); } },
     /** The box changed size: Poster sets its rows again, Scroll finds its line again. */
     resize() { if (extra) extra(); },
   };
