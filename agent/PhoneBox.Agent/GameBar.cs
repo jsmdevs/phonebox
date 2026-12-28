@@ -29,7 +29,7 @@ public sealed class GameBar(ConfigStore config, ILogger<GameBar> log)
 
     internal Func<string?> FolderOverride { get; init; } = () => null;
     internal Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
-    internal Action<string> Send { get; init; } = KeySender.SendKeys;
+    internal Action<string> Send { get; init; } = keys => KeySender.SendKeys(keys);
 
     /// <summary>Settings › Gaming › Captures folder: the "Captures" known folder, else Videos\Captures.</summary>
     internal string Folder()
