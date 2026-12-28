@@ -1046,7 +1046,8 @@ phone's graphics chip: with **Reduced motion**, the **e-ink** theme, **Graphics:
 acceleration, the widget shows the list instead, whatever the option says. LRCLIB stays credited in the corner.
 **Background** (in this fork) is what stands behind the words, in the list and in every look: as always (the cover in Scroll, the panel's
 colours elsewhere), the cover, the cover blurred, black, the panel's colours, or a colour or a picture of your own. Untimed lyrics
-and players with no position are a page, as before. The looks are adapted from [backlit](https://github.com/VedSoni-dev/backlit) (MIT).
+and players with no position are a page, as before. In the list and in **Scroll** (in this fork) you can swipe through the song and tap a
+line to play from there; the lyrics wait where you left them and go back to the sung line 4 seconds after the last touch. The looks are adapted from [backlit](https://github.com/VedSoni-dev/backlit) (MIT).
 
 ## Layout editor & settings
 

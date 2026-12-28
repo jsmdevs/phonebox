@@ -4182,14 +4182,18 @@ body.controls-left #approval.with-always .ap-btn, body.controls-right #approval.
 .w-lyrics.staged .st.tall .vy-words { align-items: center; }
 .w-lyrics.staged .st.tall .vy-rec { width: min(62cqw, 38cqh); height: min(62cqw, 38cqh); }
 /* ---------- Scroll ---------- */
-.w-lyrics.staged .sc { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 76%, transparent); mask-image: linear-gradient(transparent, #000 16%, #000 76%, transparent); }
-.w-lyrics.staged .sc-list { list-style: none; margin: 0 auto; padding: 0; width: min(920px, 94%); transition: transform .8s cubic-bezier(.2, .75, .15, 1); }
+.w-lyrics.staged .sc { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; overscroll-behavior-y: contain; touch-action: pan-x pan-y; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 76%, transparent); mask-image: linear-gradient(transparent, #000 16%, #000 76%, transparent); }
+.w-lyrics.staged .sc::-webkit-scrollbar { display: none; }
+.w-lyrics.staged .sc-list { position: relative; list-style: none; margin: 0 auto; padding: 0; width: min(920px, 94%); transition: transform .8s cubic-bezier(.2, .75, .15, 1); }
 .w-lyrics.staged .sc-l { padding: .26em 0; font-family: var(--f-tight); font-size: calc(26px * var(--ls)); font-weight: 780; line-height: 1.1; letter-spacing: -.032em; color: rgba(255, 255, 255, .55); opacity: calc(1 - var(--d) * .15); filter: blur(calc(var(--d) * .75px)); transform: scale(.93); transform-origin: 0 50%; transition: opacity .55s, filter .55s, transform .6s cubic-bezier(.2, .8, .2, 1), color .4s; text-wrap: balance; cursor: pointer; }
 .w-lyrics.staged .st.center .sc-l { transform-origin: 50% 50%; text-align: center; }
 .w-lyrics.staged .sc-l:hover { color: rgba(255, 255, 255, .8); }
 .w-lyrics.staged .sc-l.on { opacity: 1; filter: none; transform: none; color: #fff; }
 /* only the lines near the sung one are blurred: a filter on every line of a long song costs the phone a layer each */
 .w-lyrics.staged .sc-l.far { filter: none; }
+/* fork: the song is being moved by hand: every line can be read, near or far from the sung one */
+.w-lyrics.staged .st.browsing .sc-l { opacity: .85; filter: none; }
+.w-lyrics.staged .st.browsing .sc-l.on { opacity: 1; }
 .w-lyrics.staged .sc-l.gap { font-size: calc(16px * var(--ls)); cursor: default; }
 .w-lyrics.staged .sc-l.head { cursor: default; }
 .w-lyrics.staged .sc-l.head b { display: block; }

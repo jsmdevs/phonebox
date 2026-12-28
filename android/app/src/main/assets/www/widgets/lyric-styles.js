@@ -47,7 +47,7 @@ export function createStage(look, env) {
   const { h, lines } = env;
   const root = h('div', `st st-${look} ${env.center ? 'center' : 'left'}`);
   root.setAttribute('aria-live', 'polite');
-  let spans = [], index = -2, sung = 0, fill = null, extra = null, seekable = false;
+  let spans = [], index = -2, sung = 0, fill = null, extra = null, seekable = false, browsing = false;
   const shell = {}; // what a style keeps from one line to the next, so its list keeps gliding
 
   const dots = () => h('span', 'ly-dots', h('i'), h('i'), h('i'));
@@ -282,10 +282,24 @@ export function createStage(look, env) {
         }
       });
       S.live = index >= 0 && lines[index] && lines[index].text ? index : -1;
+      // fork: the song is a real scroller, so a finger can move it. The sung line's place is set at once and the list then glides
+      // there by a transform, from where it was on screen; while the user browses it stays where they left it.
       extra = () => {
-        const li = S.ol.children[index + 1];
-        const y = li ? li.offsetTop + li.offsetHeight / 2 : 0;
-        S.ol.style.transform = `translateY(${Math.round(S.root.clientHeight * 0.42 - y)}px)`;
+        const H = S.root.clientHeight, li = S.ol.children[index + 1];
+        if (!H || !li || browsing) return;
+        if (S.height !== H) { // room above and below, so the first and the last line reach the sung line's place too
+          S.height = H;
+          S.ol.style.paddingTop = Math.round(H * 0.42) + 'px'; S.ol.style.paddingBottom = Math.round(H * 0.58) + 'px';
+        }
+        const m = /^matrix\((.+)\)$/.exec(getComputedStyle(S.ol).transform);
+        const from = S.root.scrollTop, moved = m ? parseFloat(m[1].split(',')[5]) || 0 : 0; // a glide still under way goes on from its place
+        S.root.scrollTop = Math.round(li.offsetTop + li.offsetHeight / 2 - H * 0.42);
+        const by = S.root.scrollTop - from + moved;
+        S.ol.style.transition = 'none';
+        S.ol.style.transform = `translateY(${by}px)`;
+        void S.ol.offsetWidth; // the start of the glide
+        S.ol.style.transition = '';
+        S.ol.style.transform = 'translateY(0)';
       };
       return S.root;
     },
@@ -322,6 +336,15 @@ export function createStage(look, env) {
       if (on === seekable) return;
       seekable = on;
       markSeekable();
+    },
+    /** fork: the element a finger scrolls through the song, or null in a style that shows only the sung line. */
+    scroller() { return shell.scroll ? shell.scroll.root : null; },
+    /** fork: the user is looking through the song (every line readable, nothing pulls it back), or is done (back to the sung line). */
+    setBrowsing(on) {
+      if (on === browsing) return;
+      browsing = on;
+      root.classList.toggle('browsing', on);
+      if (!on && extra) extra();
     },
     /** The box changed size: Poster sets its rows again, Scroll finds its line again. */
     resize() { if (extra) extra(); },
