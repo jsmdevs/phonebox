@@ -376,10 +376,29 @@ async function swipeUp(page, sel, px) {
 // fork: how the translation appears under a style, and a style for "Only the translation"
 const seekTo = (page, i) => page.evaluate((i) => document.querySelectorAll('.w-lyrics .sc-l:not(.head)')[i].click(), i);
 
-test('the translation as always: at the bottom, plain text', async ({ page }) => {
-  await showLyrics(page, { style: 'scroll', translate: 'both' });
-  await expect(page.locator('.ly-under')).toHaveText(/^ES: /);
-  await expect(page.locator('.ly-tl')).toHaveCount(0);
+test('the translation is at the bottom unless told otherwise, also with a choice that is gone', async ({ page }) => {
+  for (const extra of [{}, { translateLook: 'now' }]) {
+    await showLyrics(page, { style: 'scroll', translate: 'both', ...extra });
+    await expect(page.locator('.ly-under .ly-tl')).toHaveText(/^ES: /);
+    await expect(page.locator('.ly-under .cw.now')).toHaveCount(1);
+  }
+});
+
+test('without the song\'s timing the translation is lit whole, under the original and on its own', async ({ page }) => {
+  const errors = errorsOf(page);
+  await showLyrics(page, { style: 'scroll', translate: 'both', translateTimed: false });
+  await expect(page.locator('.ly-under .ly-tl')).toHaveText(/^ES: /);
+  await expect(page.locator('.ly-under .cw')).toHaveCount(0);
+  for (const style of ['thread', 'sing', 'poster', 'neon', 'vinyl', 'scroll']) {
+    await showLyrics(page, { style, translate: 'only', translateTimed: false });
+    await expect(page.locator('.st')).toContainText(/ES:/i);
+    await expect(page.locator('.st .past').first()).toBeVisible();
+    await expect(page.locator('.st .now:not(.th-b), .st .next')).toHaveCount(0);
+  }
+  await seekTo(page, 14);
+  await expect(page.locator('.sc-l.on')).toHaveText('ES: Echoes answer every time I call');
+  await expect(page.locator('.sc-l.on .cw:not(.past)')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('softly at the bottom: room under it, its words light with the song, the old line fades out', async ({ page }) => {
@@ -451,7 +470,7 @@ test.describe('moved by hand', () => {
     return (r.top + r.height / 2 - box.top) / box.height;
   }, line);
 
-  for (const [style, line, lit, scroller, translateLook = 'now'] of [['scroll', '.sc-l', '.sc-l.on', '.sc'], ['list', '.ly-line', '.ly-line.now', '.ly-list'], ['scroll', '.sc-l', '.sc-l.on', '.sc', 'line']]) {
+  for (const [style, line, lit, scroller, translateLook = 'soft'] of [['scroll', '.sc-l', '.sc-l.on', '.sc'], ['list', '.ly-line', '.ly-line.now', '.ly-list'], ['scroll', '.sc-l', '.sc-l.on', '.sc', 'line']]) {
     test(`${style}, translation ${translateLook}: a swipe moves the lyrics, they wait, a tapped line plays from there, and untouched they go back`, async ({ page }) => {
       const errors = errorsOf(page);
       await showLyrics(page, { style, translate: 'both', translateLook, background: 'cover' });
