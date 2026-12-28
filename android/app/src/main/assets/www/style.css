@@ -2083,7 +2083,7 @@ html.beat-4 .obs-pill.on .obs-led { box-shadow: 0 0 34px rgba(239, 68, 68, .9); 
 /* flex-wrap, not grid: an open block's height depends on how many channels wrap, which a grid's pre-sized rows can't track without overlapping the next row */
 .dc-servers { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; overflow-y: auto; }
 .dc-block:not(.open) .dc-server { flex: 1; }
-/* fixed, not grow/shrink: a sparse last row must not stretch its tiles bigger than a full row's */
+/* not grow/shrink: a sparse last row must not stretch its tiles bigger than a full row's */
 .dc-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 0 0 96px; }
 .dc-block.open { flex: 1 1 100%; max-width: 100%; padding: 6px; border-radius: 12px; background: rgba(88, 101, 242, .08); border: 1px solid rgba(88, 101, 242, .25); }
 .dc-ico { flex: none; width: 28px; height: 28px; border-radius: 50%; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: #5865f2; color: #fff; font-size: 13px; font-weight: 700; }
@@ -2121,6 +2121,38 @@ html.beat-4 .obs-pill.on .obs-led { box-shadow: 0 0 34px rgba(239, 68, 68, .9); 
 .dc-star { flex: none; border: none; background: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 2px 4px; }
 .dc-star.on { color: #f0b232; }
 .dc-block.editing:not(.open) { flex-basis: 120px; }
+/* with container queries: as many equal columns as fit the widget (88px or more each, 120px with the stars), so a full
+   row reaches the right edge; older engines keep the fixed widths above */
+@supports (height: 1cqh) {
+  .dc-block:not(.open), .dc-block.editing:not(.open) { flex-basis: calc((100% - (var(--dc-cols) - 1) * 8px) / var(--dc-cols) - .02px); }
+}
+.dc-block, .dc-block.editing { --dc-cols: 1; }
+@container (min-width: 184px) { .dc-block:not(.editing) { --dc-cols: 2; } }
+@container (min-width: 280px) { .dc-block:not(.editing) { --dc-cols: 3; } }
+@container (min-width: 376px) { .dc-block:not(.editing) { --dc-cols: 4; } }
+@container (min-width: 472px) { .dc-block:not(.editing) { --dc-cols: 5; } }
+@container (min-width: 568px) { .dc-block:not(.editing) { --dc-cols: 6; } }
+@container (min-width: 664px) { .dc-block:not(.editing) { --dc-cols: 7; } }
+@container (min-width: 760px) { .dc-block:not(.editing) { --dc-cols: 8; } }
+@container (min-width: 856px) { .dc-block:not(.editing) { --dc-cols: 9; } }
+@container (min-width: 952px) { .dc-block:not(.editing) { --dc-cols: 10; } }
+@container (min-width: 1048px) { .dc-block:not(.editing) { --dc-cols: 11; } }
+@container (min-width: 1144px) { .dc-block:not(.editing) { --dc-cols: 12; } }
+@container (min-width: 1240px) { .dc-block:not(.editing) { --dc-cols: 13; } }
+@container (min-width: 1336px) { .dc-block:not(.editing) { --dc-cols: 14; } }
+@container (min-width: 1432px) { .dc-block:not(.editing) { --dc-cols: 15; } }
+@container (min-width: 1528px) { .dc-block:not(.editing) { --dc-cols: 16; } }
+@container (min-width: 248px) { .dc-block.editing { --dc-cols: 2; } }
+@container (min-width: 376px) { .dc-block.editing { --dc-cols: 3; } }
+@container (min-width: 504px) { .dc-block.editing { --dc-cols: 4; } }
+@container (min-width: 632px) { .dc-block.editing { --dc-cols: 5; } }
+@container (min-width: 760px) { .dc-block.editing { --dc-cols: 6; } }
+@container (min-width: 888px) { .dc-block.editing { --dc-cols: 7; } }
+@container (min-width: 1016px) { .dc-block.editing { --dc-cols: 8; } }
+@container (min-width: 1144px) { .dc-block.editing { --dc-cols: 9; } }
+@container (min-width: 1272px) { .dc-block.editing { --dc-cols: 10; } }
+@container (min-width: 1400px) { .dc-block.editing { --dc-cols: 11; } }
+@container (min-width: 1528px) { .dc-block.editing { --dc-cols: 12; } }
 /* who is in a favourite server's voice channel */
 .dc-room { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .dc-room > .dc-chan { width: 100%; }
