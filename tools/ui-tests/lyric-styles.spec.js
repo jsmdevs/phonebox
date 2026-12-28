@@ -358,3 +358,57 @@ test('Vinyl lights the word that is being sung as well as the ones before it, an
   expect(Math.abs(rec.width - rec.height)).toBeLessThan(1.5);
 });
 
+
+// fork: the lyrics can be moved by hand to find a line and play the song from it
+async function swipeUp(page, sel, px) {
+  const b = await page.locator(sel).boundingBox();
+  const x = b.x + b.width / 3, y = b.y + b.height * 0.75;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 12; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - (px * i) / 12 }] });
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(100); // held still at the end: no roll
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+test.describe('moved by hand', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  // where the lit line's middle is, as a share of the box
+  const litAt = (page, line) => page.evaluate((line) => {
+    const box = document.querySelector('.w-lyrics').getBoundingClientRect(), r = document.querySelector(line).getBoundingClientRect();
+    return (r.top + r.height / 2 - box.top) / box.height;
+  }, line);
+
+  for (const [style, line, lit, scroller] of [['scroll', '.sc-l', '.sc-l.on', '.sc'], ['list', '.ly-line', '.ly-line.now', '.ly-list']]) {
+    test(`${style}: a swipe moves the lyrics, they wait, a tapped line plays from there, and untouched they go back`, async ({ page }) => {
+      const errors = errorsOf(page);
+      await showLyrics(page, { style, translate: 'both', background: 'cover' });
+      await page.waitForTimeout(1500);
+      const home = await litAt(page, lit);
+      const top = () => page.locator(scroller).evaluate((e) => e.scrollTop);
+      const before = await top();
+      await swipeUp(page, '.w-lyrics', 150);
+      const moved = await top();
+      expect(moved).toBeGreaterThan(before + 100);
+      await page.waitForTimeout(2500);
+      expect(Math.abs((await top()) - moved)).toBeLessThan(3); // it waits, whatever line is sung meanwhile
+      // left alone: back to the sung line
+      await expect.poll(async () => Math.abs((await litAt(page, lit)) - home) < 0.12, { timeout: 6000 }).toBe(true);
+      // moved again, and the last line that is in sight tapped
+      await swipeUp(page, '.w-lyrics', 150);
+      const target = await page.evaluate(({ line, scroller }) => {
+        const s = document.querySelector(scroller).getBoundingClientRect();
+        const all = [...document.querySelectorAll(line)];
+        const i = all.map((e) => { const r = e.getBoundingClientRect(); return !/gap|head/.test(e.className) && r.top > s.top + s.height * 0.4 && r.bottom < s.top + s.height * 0.8; }).lastIndexOf(true);
+        const r = all[i].getBoundingClientRect();
+        return { i, x: r.left + 40, y: r.top + r.height / 2 };
+      }, { line, scroller });
+      await page.touchscreen.tap(target.x, target.y);
+      await expect(page.locator(line).nth(target.i)).toHaveClass(/\b(on|now)\b/, { timeout: 1500 });
+      await expect.poll(async () => Math.abs((await litAt(page, lit)) - home) < 0.12, { timeout: 2500 }).toBe(true);
+      expect(errors).toEqual([]);
+    });
+  }
+});
