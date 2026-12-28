@@ -3,6 +3,7 @@ import { W } from '../registry.js';
 import { emptyHider } from './helpers.js';
 import { LOOKS, createStage, paintColours } from './lyric-styles.js';
 import { onScreen, whenInView } from './in-view.js';
+import { translatedLine, translatedWords } from './lyric-translation.js';
 
 // ---------------------------------------------------------------- lyrics (LRCLIB, asked by the agent)
 
@@ -390,9 +391,13 @@ W.lyrics = {
     const plainToo = o.plain !== false;
     // Lyric style: the whole song as a list (as it always was), or one line at a time, or a stack of bubbles, with the sung
     // line's words landing one by one. Only timed lyrics with a position take a style; others stay a list or a page.
-    // fork: only the translation stays a list (the words' times are those of the original); the original with the translation
-    // below takes a style, and the translation goes under it line by line
-    let look = trMode !== 'only' && LOOKS.includes(o.style) && stylesAllowed() ? o.style : 'list';
+    // fork: how the original's translation is shown under a style: at the bottom, changing at once ('now'), at the bottom with room
+    // and a soft change ('soft'), or under the sung line itself ('line', which only Scroll has a place for: 'soft' in the others)
+    const trLook = trMode !== 'both' ? '' : o.translateLook === 'line' && o.style === 'scroll' ? 'line' : ['soft', 'line'].includes(o.translateLook) ? 'soft' : 'now';
+    // fork: the style draws `view`: the song's lines, or with "Only the translation" the translated ones at the same times
+    let view = [];
+    let trCur = null; // fork: the sung line's translation: { i, text, el, set() } (translatedLine)
+    let look = LOOKS.includes(o.style) && stylesAllowed() ? o.style : 'list';
     const noCover = () => ({ id: '', url: '', colours: null, state: 'none' }); // state: wait (looking for it), ok, none
     let cover = noCover();
     let stage = null, stageAt = -2, stageN = 0, stageFill = null, sizeW = 0, sizeH = 0, tickTimer = 0, haze = null, hazeKey = '';
@@ -433,11 +438,28 @@ W.lyrics = {
     // fork: the sung line's translation under a style's stage. Its place is kept through the whole song (a line without one is
     // empty), so the big line does not jump; a song that needs no translation gives it none
     const paintUnder = () => {
-      const on = !!(stage && trMode && tr && Object.keys(tr).length);
+      const on = !!(stage && trMode === 'both' && trLook !== 'line' && tr && Object.keys(tr).length);
       if (under.hidden === on) { under.hidden = !on; box.classList.toggle('with-tr', on); sizeW = 0; } // the stage has another height now: it is measured again
       const text = on && stageAt >= 0 && lines[stageAt] ? trOf(lines[stageAt].text) || '' : '';
-      if (under.textContent !== text) under.textContent = text;
+      if (trLook === 'soft') softUnder(on ? stageAt : -1);
+      else if (under.textContent !== text) under.textContent = text;
       say(trNote());
+    };
+    // fork: the sung line's translation as an element whose words light with the song (null: it has none)
+    const trLine = (i) => {
+      const l = i >= 0 ? lines[i] : null, text = l && trLook ? trOf(l.text) : null;
+      if (!text) { trCur = null; return null; }
+      if (trCur && trCur.i === i && trCur.text === text) return trCur.el;
+      const { ws, span } = timingOf(i);
+      trCur = { i, text, ...translatedLine(h, text, o.translateTimed === false ? null : translatedWords(ws, lineWords(l.text), lineWords(text)), span, { rtl: scriptOf(text).rtl, drift: FILL_DRIFT_MS }) };
+      return trCur.el;
+    };
+    // fork: the old translation fades out while the new one comes in
+    const softUnder = (i) => {
+      const el = trLine(i);
+      if (el && el.parentNode === under) return;
+      for (const old of Array.from(under.children)) if (!old.classList.contains('out')) { old.classList.add('out'); setTimeout(() => old.remove(), 300); }
+      if (el) under.append(el);
     };
     // fork: a swipe (or the wheel) through timed lyrics holds them still, so a line can be found and tapped; left alone for a
     // while they go back to the line being sung. The list and Scroll have the whole song to move through, the other styles do not.
@@ -478,6 +500,7 @@ W.lyrics = {
       endBrowse(false);
       rows = []; shown = -2; timedShown = null; seekable = null;
       stage = null; stageAt = -2; stageN = 0; stageFill = null; sizeW = 0; sizeH = 0; lastPos = -1;
+      trCur = null; if (trLook === 'soft') under.replaceChildren();
       if (tickTimer) { clearTimeout(tickTimer); tickTimer = 0; }
       credit.hidden = o.lookup !== true || (!!result?.source && result.source !== 'lyricsplus'); // the user's own files or their own server
       under.hidden = true;
@@ -502,10 +525,12 @@ W.lyrics = {
         // the cover's picture and colours are part of the first drawing: waiting a moment for them is better than drawing twice
         if (cover.state === 'wait') { list.replaceChildren(); say(t('w.lyrics.loading')); return; }
         paintColours(box, cover.colours);
+        view = trMode === 'only' && tr ? lines.map((l) => { const text = trOf(l.text); return text ? { ...l, text } : l; }) : lines;
+        box.classList.toggle('tr-soft', trLook === 'soft'); box.classList.toggle('tr-line', trLook === 'line');
         stage = createStage(look, {
-          h, lines, center: look !== 'thread' && look !== 'scroll',
-          scriptOf: (i) => scriptOf(lines[i]?.text),
-          wordsOf: (i) => { const l = lines[i], { ws, span } = timingOf(i); return ws.map((w) => ({ t: l.ms + w.at * span, text: w.text, glue: w.glue })); },
+          h, lines: view, translation: trLook === 'line' ? trLine : null, center: look !== 'thread' && look !== 'scroll',
+          scriptOf: (i) => scriptOf(view[i]?.text),
+          wordsOf: (i) => { const l = lines[i], { ws, span } = viewTiming(i); return ws.map((w) => ({ t: l.ms + w.at * span, text: w.text, glue: w.glue })); },
           colours: () => cover.colours || FALLBACK_COLOURS,
           art: () => cover.url, title: () => media?.title || '', artist: () => media?.artist || '',
           seek: (i) => seekLine(i), // does nothing while the player cannot be moved
@@ -645,8 +670,16 @@ W.lyrics = {
       if (!t) timing.set(l, t = timedWords(lines, i) || { ws: lineWords(l.text), span: lineSpanMs(lines, i) });
       return t;
     };
+    // fork: with "Only the translation" the translated line's words, by the original's times
+    const viewTiming = (i) => {
+      const l = lines[i], v = view[i], t = timingOf(i);
+      if (!v || v === l) return t;
+      let own = timing.get(v);
+      if (!own) timing.set(v, own = { ws: translatedWords(t.ws, lineWords(l.text), lineWords(v.text)), span: t.span });
+      return own;
+    };
     const wordsAtLine = (i, pos) => {
-      const l = lines[i], { ws, span } = timingOf(i);
+      const l = lines[i], { ws, span } = viewTiming(i);
       let n = 0;
       ws.forEach((w) => { if (pos >= l.ms + w.at * span) n++; });
       return { n, ws, span };
@@ -692,6 +725,7 @@ W.lyrics = {
       const now = performance.now();
       const moved = !!(fill && stageFill && (jumped || frozenFill || fill.dur !== stageFill.dur
         || Math.abs(fill.el - Math.min(stageFill.dur, stageFill.el + (stageFill.playing ? now - stageFill.t : 0))) > FILL_DRIFT_MS)); // a fill that is done stays done
+      const again = jumped || frozenFill;
       jumped = frozenFill = false; // (a seek is a jump, however small: the fill starts again at its new place; so is the first look after the fill was frozen off screen)
       let started = true;
       if (at !== stageAt) { stageAt = at; stageN = n; stage.build(at, n, fill); if (trMode) paintUnder(); }
@@ -699,6 +733,8 @@ W.lyrics = {
       else if (moved) stage.setSung(n, fill, true);
       else started = !stageFill;
       if (!fill) stageFill = null; else if (started) stageFill = { ...fill, t: now, playing: !!media.playing };
+      // fork: the translation's words, which light at times of their own
+      if (trCur && trCur.i === at) nextAt = Math.min(nextAt, lines[at].ms + trCur.set(pos - lines[at].ms, mediaRate(media), !!media.playing, again));
       if (media.playing && !document.hidden) schedule(Math.max(4, Math.min(120, (nextAt - pos) / mediaRate(media)))); // wakes at the word, not a tick after it
     };
     const onVisible = () => { if (!document.hidden && stage && !tickTimer) schedule(0); };
@@ -770,7 +806,8 @@ W.lyrics = {
       // retried after 10 s, then 30 s, then every minute
       if (trStatus === 'deferred' && onScreen(box)) { fetchTranslation(key); return; } // it came into view meanwhile
       if (trStatus === 'error') { trFails++; trRetryAt = Date.now() + ([10_000, 30_000][trFails - 1] || 60_000); } else trFails = 0;
-      if (stage) { paintUnder(); follow(); } else paint(); // a stage goes on: drawing it again would start the line anew
+      // a stage goes on: drawing it again would start the line anew. Fork: but "Only the translation" has other lines to draw
+      if (stage && !(trMode === 'only' && tr)) { paintUnder(); stage.retranslate(); follow(); } else paint();
     };
     // fork: a translation left for Gemini while the page was off screen is asked for once it comes into view
     whenInView(box, () => { if (track && trMode && trStatus === 'deferred' && result?.status === 'ok') fetchTranslation(track); });

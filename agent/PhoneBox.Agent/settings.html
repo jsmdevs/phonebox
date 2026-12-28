@@ -13988,7 +13988,7 @@ $('mcPlaying')?.addEventListener('click', async () => {
 if ($('musicCacheCard')) loadMusicCache();
 
 // Fork: a widget option the fork added gets the pill next to its name in the widget inspector until it is changed once.
-const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'media.showArt', 'media.showTitle', 'media.showArtist', 'media.showAlbum', 'media.showSource', 'media.showProgress', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'lyrics.background', 'lyrics.backgroundColor', 'lyrics.backgroundPicture', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.minGeniusChars', 'songinfo.aiInstructions', 'songinfo.scrollSpeed', 'songinfo.loop']);
+const FORK_WIDGET_OPTIONS = new Set(['media.serviceLogo', 'media.showArt', 'media.showTitle', 'media.showArtist', 'media.showAlbum', 'media.showSource', 'media.showProgress', 'clock.style', 'lyrics.translate', 'lyrics.translateTo', 'lyrics.translateEmail', 'lyrics.translateStyle', 'lyrics.translateLook', 'lyrics.translateTimed', 'lyrics.background', 'lyrics.backgroundColor', 'lyrics.backgroundPicture', 'songinfo.lookup', 'songinfo.streamingOnly', 'lyrics.streamingOnly', 'songinfo.showSong', 'songinfo.translateTo', 'songinfo.aiFallback', 'songinfo.minGeniusChars', 'songinfo.aiInstructions', 'songinfo.scrollSpeed', 'songinfo.loop']);
 const forkOptionId = (w, o) => `fork:w:${w.type}.${o.key}`;
 function forkOptionLabel(w, o, label) {
   if (!FORK_WIDGET_OPTIONS.has(`${w.type}.${o.key}`)) return label;
