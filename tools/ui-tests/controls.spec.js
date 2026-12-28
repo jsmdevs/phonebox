@@ -1189,6 +1189,22 @@ test('Spotify search labels use the selected panel language',async({page})=>{
   await expect(page.getByRole('button',{name:'Auf Spotify suchen',exact:true})).toBeVisible();
 });
 
+test('Spotify library shows playlist covers from any of Spotify\'s image servers, and from no other host',async({page})=>{
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64');
+  const covers=['https://i.scdn.co/image/ab67706f','https://image-cdn-ak.spotifycdn.com/image/ab67706c','https://mosaic.scdn.co/640/ab67616d',
+    'https://evilscdn.co/image/abc','https://i.scdn.co.evil.example/image/abc'];
+  await page.route(/^https:\/\/[^/]*(scdn|spotifycdn)/,route=>route.fulfill({contentType:'image/png',body:png}));
+  await page.addInitScript(covers=>{
+    const items=covers.map((image,i)=>({id:'spotify:playlist:'+String(i).padStart(22,'0'),name:'List '+i,artist:'You',image}));
+    let demo=window.fetch;
+    Object.defineProperty(window,'fetch',{configurable:true,get:()=>(url,opts)=>String(url?.url||url).includes('/api/controls/spotify/library')
+      ?Promise.resolve(new Response(JSON.stringify({connected:true,items,more:false}),{headers:{'Content-Type':'application/json'}})):demo(url,opts),set:f=>{demo=f;}});
+  },covers);
+  await show(page,'spotify-library',{},{w:6,h:6});
+  await expect(page.locator('.sq-item')).toHaveCount(5);
+  expect(await page.locator('.sq-item img').evaluateAll(l=>l.map(i=>i.src))).toEqual(covers.slice(0,3));
+});
+
 test('Spotify library asks to reconnect when the account has not allowed playlists, in the panel language',async({page})=>{
   const reconnect=async()=>{
     await page.evaluate(()=>{const orig=window.fetch.bind(window);window.fetch=(url,init)=>String(url).includes('/controls/spotify/library')
