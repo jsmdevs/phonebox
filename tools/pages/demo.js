@@ -1666,7 +1666,7 @@
       }) });
     }
     // Game Bar (fork patch): a made-up captures folder. Record toggles a recording that started now; a screenshot or a
-    // clip adds a capture
+    // clip adds a capture. As the agent does, it still says "recording" for some seconds after a stop
     if (path.startsWith('/api/gamebar')) {
       const c = await config(), w = panelWidget(c, q.get('widget'), 'gamebar');
       if (!w) return json({ error: "this Game Bar widget isn't on an enabled page of this phone" }, 404);
@@ -1675,13 +1675,14 @@
       if (method === 'POST') {
         if (!allowed) return json({ error: 'not allowed' }, 403);
         const action = path.slice('/api/gamebar/'.length);
-        if (action === 'record') { if (st.since) st.last = { kind: 'video', at: st.since }; st.since = st.since ? 0 : now(); }
+        if (action === 'record') { if (st.since) { st.last = { kind: 'video', at: st.since }; st.ended = { since: st.since, until: now() + 6000 }; } st.since = st.since ? 0 : now(); }
         else if (action === 'screenshot' || action === 'clip') st.last = { kind: action === 'clip' ? 'video' : 'photo', at: now() };
         else return json({ error: 'unknown Game Bar action' }, 400);
         store.set('pb-demo-gamebar', st);
         return json({ ok: true });
       }
-      return json({ supported: true, allowed, last: st.last, recording: st.since ? { since: st.since } : null });
+      const began = st.since || (st.ended?.until > now() ? st.ended.since : 0);
+      return json({ supported: true, allowed, last: st.last, recording: began ? { since: began, elapsed: now() - began } : null });
     }
     // Computer time: made-up minutes per app for each of the last 7 days (today last), summed as ComputerTime.Sum does. A
     // layout saved without the section (the UI tests) is on; an ignored app's time is gone, and Clear deletes the rest

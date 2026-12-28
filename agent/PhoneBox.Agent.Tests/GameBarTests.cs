@@ -83,6 +83,7 @@ public sealed class GameBarTests : IDisposable
         File_("game.mp4", _now.AddMinutes(-3), _now.AddSeconds(-1)); // still growing
         (last, recording) = bar.Scan(Captures);
         Assert.Equal(_now.AddMinutes(-3), recording);
+        Assert.Equal(180_000, Json(bar.State(null, "games/gb").Body).GetProperty("recording").GetProperty("elapsed").GetInt64());
 
         _now = _now.AddSeconds(30); // stopped: not written any more
         Assert.Null(bar.Scan(Captures).Recording);
