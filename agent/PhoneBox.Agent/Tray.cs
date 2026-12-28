@@ -71,7 +71,7 @@ public sealed class Tray : IHostedService
         Strings.GetString(key, culture) ?? throw new MissingManifestResourceException(key);
 
     // USB or Wi-Fi, like the settings badge (#1161)
-    private string? Via() => ApprovalStore.LinkVia(_adb.Connected);
+    private string? Via() => ApprovalStore.LinkVia(_adb.OnCable, _adb.Connected);
 
     private string Tooltip(CultureInfo culture) =>
         Text(Via() is null ? "tooltipWaiting" : "tooltipConnected", culture);

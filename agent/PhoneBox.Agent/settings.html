@@ -12349,7 +12349,7 @@ document.addEventListener('click', (e) => {
 });
 setInterval(() => { if ($('openPhoneMenu').hidden) refreshOpenPhonePick(); }, 10_000);
 
-// Over USB this also wakes the phone and brings the panel to the front (adb); over Wi-Fi the phone switches to the
+// Over adb (USB or Wireless debugging) this also wakes the phone and brings the panel to the front; over Wi-Fi alone the phone switches to the
 // page selected in the editor through the live stream.
 $('openPhone').onclick = async () => {
   let info = null;
@@ -12357,8 +12357,8 @@ $('openPhone').onclick = async () => {
   if (!info?.connected) { toast(t('s.noPhoneConnected'), true); return; }
   // adb cannot tell which phone is which: with phones picked, wake over USB only when no phone left out is on USB
   const picked = [...openPhoneIds];
-  const leftOutOnUsb = picked.length > 0 && connectedPhones().some((p) => !openPhoneIds.has(p.id) && p.via === 'USB');
-  if (info.via === 'USB' && !leftOutOnUsb) await fetch('/api/phone/open', { method: 'POST' });
+  const leftOutOnUsb = picked.length > 0 && connectedPhones().some((p) => !openPhoneIds.has(p.id) && (p.via === 'USB' || p.overAdb));
+  if ((info.via === 'USB' || info.overAdb) && !leftOutOnUsb) await fetch('/api/phone/open', { method: 'POST' });
   const p = cfg?.pages?.[selPage];
   // the phone only has the saved pages: a page that is new or hidden in unsaved edits is not there yet
   let onPhone = null;

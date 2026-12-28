@@ -255,8 +255,9 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
             // a browser panel on this computer (/panel/?device=monitor) still shows up under its device, but without an
             // app version: only the phone itself reports one
             var problem = PhoneRegistry.Touch(deviceId, ctx.Request.Headers["X-PhoneBox-Model"].ToString(),
-                ctx.Connection.LocalPort == usb.Port ? "USB" : ctx.Connection.LocalPort == localPort ? "local" : "Wi-Fi", ctx.Request.Headers["X-PhoneBox-WebView"].ToString(),
-                ctx.Request.Headers["X-PhoneBox-WebView-Engine"].ToString(), fromPhone ? ctx.Request.Headers["X-PhoneBox-App"].ToString() : null);
+                ctx.Connection.LocalPort == usb.Port ? usb.ViaOf(ctx.Request.Headers.Authorization) : ctx.Connection.LocalPort == localPort ? "local" : "Wi-Fi", ctx.Request.Headers["X-PhoneBox-WebView"].ToString(),
+                ctx.Request.Headers["X-PhoneBox-WebView-Engine"].ToString(), fromPhone ? ctx.Request.Headers["X-PhoneBox-App"].ToString() : null,
+                overAdb: ctx.Connection.LocalPort == usb.Port);
             if (problem is not null) log.LogWarning("WebView: {Problem}", problem);
         }
         // Only Android app versions are compared against the APK release in UpdateService.Status(): the iOS app has its

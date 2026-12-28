@@ -78,6 +78,18 @@ public sealed partial class UsbLink(int port, string pin)
         _keys.Concat(_wireless).Where(k => Lan.Matches(authorization, k.Value)).Select(k => k.Key).Distinct().ToArray(); // every key compared, as in Authorize
 
     /// <summary>
+    /// What to call the way a tunnel request came, for people to read: "Wi-Fi" when the phone is on Wireless debugging, which
+    /// uses the same adb tunnel as a cable, else "USB". A phone reached both ways goes by the connection in use (<see
+    /// cref="_keys"/>). Only a name: what may go over which route is decided by <see cref="CameraFeeds.RouteOf"/>.
+    /// </summary>
+    internal string ViaOf(string? authorization)
+    {
+        var used = _keys.Where(k => Lan.Matches(authorization, k.Value)).Select(k => k.Key).ToArray();
+        if (used.Length == 0) used = SerialsOf(authorization);
+        return used.Length > 0 && used.All(AgentConfig.IsNetworkSerial) ? "Wi-Fi" : "USB";
+    }
+
+    /// <summary>
     /// Whether a USB serial may register a key at all (see <see cref="UsbTrust"/>): the agent's round never reads the key
     /// of a phone that is not trusted, and this keeps it that way whoever calls. Null (tests): every serial may.
     /// </summary>

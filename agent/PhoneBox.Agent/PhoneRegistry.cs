@@ -4,8 +4,9 @@ namespace PhoneBox.Agent;
 
 public sealed record PhoneViewport(int Width, int Height);
 /// <param name="Engine">The WebView's Chromium milestone from its user agent, when the phone app sends it (#1255).</param>
+/// <param name="OverAdb">It came through the adb tunnel, by cable or Wireless debugging (<paramref name="Via"/> says which).</param>
 /// <param name="AppVersion">The phone app's own version (its X-PhoneBox-App), kept for each phone (#951).</param>
-public sealed record PhoneSeen(string Id, string Model, long LastSeen, string Via, string? WebView = null, PhoneViewport? Viewport = null, int? Engine = null, string? AppVersion = null);
+public sealed record PhoneSeen(string Id, string Model, long LastSeen, string Via, string? WebView = null, PhoneViewport? Viewport = null, int? Engine = null, string? AppVersion = null, bool OverAdb = false);
 
 /// <summary>
 /// The phones that talk to this agent (they send X-PhoneBox-Device / X-PhoneBox-Model), so the settings can give each
@@ -30,7 +31,7 @@ public static class PhoneRegistry
         return removed;
     }
 
-    public static string? Touch(string? id, string? model, string via, string? webView = null, string? engine = null, string? appVersion = null)
+    public static string? Touch(string? id, string? model, string via, string? webView = null, string? engine = null, string? appVersion = null, bool overAdb = false)
     {
         if (!IsValidId(id)) return null;
         var deviceId = id!;
@@ -38,7 +39,7 @@ public static class PhoneRegistry
         var normalized = WebViewDoctor.Normalize(webView);
         var major = WebViewDoctor.EngineMajor(engine);
         var version = CleanAppVersion(appVersion);
-        var current = new PhoneSeen(deviceId, model, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), via, normalized, Engine: major, AppVersion: version);
+        var current = new PhoneSeen(deviceId, model, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), via, normalized, Engine: major, AppVersion: version, OverAdb: overAdb);
         // a request without the version (a browser, an older app) leaves the one this phone last reported
         Seen.AddOrUpdate(deviceId, current, (_, previous) => current with { Viewport = previous.Viewport, AppVersion = version ?? previous.AppVersion });
         var problem = WebViewDoctor.Diagnose(normalized, model, major);
