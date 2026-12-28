@@ -59,7 +59,8 @@ public sealed class GameBar(ConfigStore config, ILogger<GameBar> log)
             supported = true,
             allowed = w.Bool("allow") != false,
             last = last is { } l ? new { kind = l.Kind, at = new DateTimeOffset(l.At).ToUnixTimeMilliseconds() } : null,
-            recording = recording is { } r ? new { since = new DateTimeOffset(r).ToUnixTimeMilliseconds() } : null,
+            // elapsed: by this computer's clock, as the phone's may be some seconds off
+            recording = recording is { } r ? new { since = new DateTimeOffset(r).ToUnixTimeMilliseconds(), elapsed = Math.Max(0, (long)(UtcNow() - r).TotalMilliseconds) } : null,
         });
     }
 
