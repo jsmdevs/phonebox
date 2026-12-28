@@ -49,6 +49,22 @@ public sealed class WirelessDebuggingLabelTests
     }
 
     [Fact]
+    public void A_stream_on_the_wifi_port_knows_the_phones_tunnel_by_its_device_id()
+    {
+        var usb = new UsbLink(45678, "pin");
+        usb.SetKey(Address, Key);
+        Assert.Null(usb.ViaOfDevice("phone1")); // has not used the tunnel yet
+        usb.RememberDevice("Bearer " + Key, "phone1");
+        Assert.Equal("Wi-Fi", usb.ViaOfDevice("phone1"));
+        Assert.Null(usb.ViaOfDevice("phone2"));
+        usb.Forget(Address);
+        Assert.Null(usb.ViaOfDevice("phone1")); // no tunnel now
+        usb.SetKey(Cable, Key);
+        usb.RememberDevice("Bearer " + Key, "phone1");
+        Assert.Equal("USB", usb.ViaOfDevice("phone1"));
+    }
+
+    [Fact]
     public void The_badge_and_the_tray_say_wifi_for_wireless_debugging()
     {
         Assert.Equal("Wi-Fi", ApprovalStore.LinkVia(usb: false, wirelessDebugging: true));
