@@ -3904,6 +3904,19 @@ body.controls-left #approval.with-always .ap-btn, body.controls-right #approval.
 .ly-under { flex: none; position: relative; z-index: 2; height: 2.5em; display: flex; align-items: center; justify-content: center; overflow: hidden; text-align: center; text-wrap: balance;
   font-size: calc(21px * var(--ls)); line-height: 1.25; font-weight: 600; color: rgba(255, 255, 255, .78); }
 .ly-under[hidden] { display: none; }
+/* fork: "Softly, at the bottom": room under it, and the old line fades while the new one rises into place */
+.w-lyrics.staged .ly-tl { text-wrap: balance; overflow-wrap: break-word; color: rgba(255, 255, 255, .8); animation: ly-tlIn .6s cubic-bezier(.2, .75, .15, 1) .2s both; }
+.w-lyrics.staged .ly-tl.out { animation: ly-tlOut .18s ease-in both; }
+.w-lyrics.staged .ly-tl.out .cw { color: #fff; background: none; animation: none; }
+@keyframes ly-tlIn { from { opacity: 0; transform: translateY(10px); } }
+@keyframes ly-tlOut { to { opacity: 0; transform: translateY(-8px); } }
+.w-lyrics.staged.tr-soft .ly-under { display: grid; align-items: center; justify-items: center; overflow: visible; margin: -4px 0 calc(20px * var(--ls)); }
+.w-lyrics.staged.tr-soft .ly-under[hidden] { display: none; }
+.w-lyrics.staged.tr-soft .ly-under > .ly-tl { grid-area: 1 / 1; max-height: 2.5em; overflow: hidden; }
+/* fork: "Under the sung line" (Scroll): it moves with its line, and each line glides to its own place */
+.w-lyrics.staged.tr-line .sc-l { position: relative; transition: opacity .55s, filter .55s, transform .6s cubic-bezier(.2, .8, .2, 1), color .4s, translate .8s cubic-bezier(.2, .75, .15, 1); }
+.w-lyrics.staged .sc-l .ly-tl { font-size: .74em; font-weight: 600; letter-spacing: 0; line-height: 1.22; margin-top: .4em; }
+.w-lyrics.staged .sc-l .ly-tl.out { position: absolute; left: 0; right: 0; margin-top: 0; }
 /* Sing: the translation right under the sung line, in the place of the next one */
 .w-lyrics.lk-sing.with-tr { justify-content: center; }
 .w-lyrics.lk-sing.with-tr .ly-list { flex: 0 1 auto; padding: 8px 0; }
