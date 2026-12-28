@@ -1201,8 +1201,8 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
     // Windows' page file is commit charge, not swap in use: no honest figure from this call, so the panel shows none
     private static (double Used, double Total) Swap() => (0, 0);
 
-    // GetTickCount64 goes on while Windows sleeps or hibernates, unlike the clocks behind it on macOS and Linux
-    private static long UptimeSeconds() => Environment.TickCount64 / 1000;
+    // fork: since the PC was switched on, not since the last full start (Fast Startup keeps Windows' counter going)
+    private static long UptimeSeconds() => PowerOnTime.UptimeSeconds();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MEMORYSTATUSEX
