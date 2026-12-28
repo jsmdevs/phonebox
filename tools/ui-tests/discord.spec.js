@@ -649,3 +649,38 @@ test('an unfolded server shows how many are in its voice channels, never who, un
   await page.clock.fastForward(31000);
   await expect(work).not.toContainText('🔊 1');
 });
+
+test('the servers fill the width of the widget, with a sparse last row as wide as the others', async ({ page }) => {
+  await page.route('**/demo.js', async (route) => {
+    const body = await (await route.fetch()).text();
+    const many = Array.from({ length: 23 }, (_, i) => `{ id: 'x${i}', name: 'Voice', guild: 'Server ${i}', guildId: 's${i}' }`).join(', ');
+    const changed = body.replace("channels: [{ id: 'c1',", `channels: [${many}, { id: 'c1',`);
+    expect(changed).not.toBe(body);
+    await route.fulfill({ body: changed, contentType: 'text/javascript' });
+  });
+  // four widths on one page, each widget measured on its own
+  const sizes = [[0, 0, 3], [3, 0, 4], [7, 0, 5], [0, 3, 12]];
+  await show(page, { pages: [{ id: 'dc', title: 'Discord', enabled: true, widgets: sizes.map(([x, y, w], i) => ({ ...DISCORD, id: 'd' + i, x, y, w, h: 3 })) }] });
+  await expect(page.locator('.dc-block')).toHaveCount(4 * 25);
+  const measure = () => page.evaluate(() => [...document.querySelectorAll('.dc-servers')].map((list) => {
+    const left = list.getBoundingClientRect().left;
+    const byTop = new Map();
+    for (const el of list.querySelectorAll('.dc-block:not(.open)')) {
+      const r = el.getBoundingClientRect();
+      byTop.set(r.top, [...(byTop.get(r.top) || []), { width: r.width, right: r.right - left }]);
+    }
+    return { width: list.clientWidth, rows: [...byTop.values()] };
+  }));
+  for (const [editing, min] of [[false, 88], [true, 120]]) {
+    if (editing) for (const b of await page.locator('.dc-favbtn').all()) await b.click();
+    await expect(page.locator('.dc-block.editing')).toHaveCount(editing ? 4 * 25 : 0);
+    for (const { width, rows } of await measure()) {
+      const cols = Math.max(1, Math.floor((width + 8) / (min + 8)));
+      const full = rows.filter((r) => r.length === cols);
+      expect(full.length, `${width}px wide, editing ${editing}`).toBeGreaterThan(0);
+      for (const r of full) expect(Math.abs(r[cols - 1].right - width)).toBeLessThan(1);
+      const widths = rows.flat().map((b) => b.width);
+      expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(0.1);
+    }
+  }
+});
