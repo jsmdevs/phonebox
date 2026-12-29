@@ -152,7 +152,7 @@ public sealed partial class LyricsService : IDisposable
             // its answer cached (LookUp caches before it completes), and that answer has expired since: start a new one.
             if (!_pending.TryGetValue(key, out var running) || running.IsCompleted)
             {
-                running = Task.Run(() => plus ? LookUpWithPlus(key, server, title, artist, album, seconds, combined) : LookUp(server, title, artist, album, seconds, combined, traditional));
+                running = Task.Run(() => plus ? LookUpWithPlus(key, server, title, artist, album, seconds, combined, traditional) : LookUp(server, title, artist, album, seconds, combined, traditional));
                 _pending[key] = running;
                 // forgotten once it is done (only this lookup: a newer one for the same song stays)
                 _ = running.ContinueWith(done =>

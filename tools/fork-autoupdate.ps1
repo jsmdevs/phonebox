@@ -305,11 +305,11 @@ try {
 
     # ---------------------------------------------------------------- tests y build
     RunCmd 'tests' 'dotnet test agent\PhoneBox.Agent.Tests --nologo -v q' $wt
-    RunCmd 'apk' "`"$wt\android\gradlew.bat`" assembleRelease --console=plain -q" (Join-Path $wt 'android')
+    RunCmd 'apk' "`"$wt\android\gradlew.bat`" assembleGithubRelease --console=plain -q" (Join-Path $wt 'android')
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & cmd.exe /d /c "cd /d `"$wt\android`" && .\gradlew.bat --stop >nul 2>&1"; & dotnet build-server shutdown *> $null
     $ErrorActionPreference = $old
-    $apk = Join-Path $wt 'android\app\build\outputs\apk\release\app-release.apk'
+    $apk = Join-Path $wt 'android\app\build\outputs\apk\github\release\app-github-release.apk'
     if (-not (Test-Path $apk)) { throw "No se genero $apk" }
     $wantAgent = ([regex]::Match((Get-Content (Join-Path $wt 'agent\PhoneBox.Agent\PhoneBox.Agent.csproj') -Raw), '<Version>([^<]+)</Version>')).Groups[1].Value
     $wantApp = ([regex]::Match((Get-Content (Join-Path $wt 'android\app\build.gradle.kts') -Raw), 'versionName\s*=\s*"([^"]+)"')).Groups[1].Value

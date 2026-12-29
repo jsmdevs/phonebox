@@ -76,6 +76,18 @@ public sealed class LyricsWordsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, "ok")]
+    [InlineData(false, "notfound")]
+    public async Task TraditionalChineseIsTriedOnLrclibBesideLyricsPlusToo(bool on, string status)
+    {
+        var lrclib = new Site(req => Json(Uri.UnescapeDataString(req.RequestUri!.Query).Contains("track_name=頭髮", StringComparison.Ordinal) ? Lrclib() : "[]"));
+        var plus = new Site(_ => Json("{}", HttpStatusCode.NotFound));
+        using var l = Service(Config($"\"style\":\"sing\",\"traditional\":{(on ? "true" : "false")}"), lrclib, plus);
+        Assert.Equal(status, (await Ask(l, new("Spotify", "头发", "周杰伦", "", true, 1000, 200_000, 0, true))).Status);
+        Assert.Single(plus.Asked);
+    }
+
+    [Theory]
     [InlineData(404)]
     [InlineData(500)]
     public async Task WithoutLyricsPlusTheWordsOfLrclibAreUsed(int status)
