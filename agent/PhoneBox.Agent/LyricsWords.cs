@@ -41,13 +41,13 @@ public sealed partial class LyricsService
     }
 
     /// <summary>Asks LyricsPlus and LRCLIB at once and keeps the better answer; each stands in when the other fails.</summary>
-    private async Task<LyricsResult> LookUpWithPlus(string key, string server, string title, string artist, string album, int seconds, string? combined)
+    private async Task<LyricsResult> LookUpWithPlus(string key, string server, string title, string artist, string album, int seconds, string? combined, bool traditional)
     {
         var asked = AskPlus(title, artist, seconds);
-        var lrclibKey = KeyOf(server, title, artist, album, seconds, combined);
+        var lrclibKey = KeyOf(server, title, artist, album, seconds, combined, traditional);
         LyricsResult? lrclib = null;
         lock (_gate) if (_cache.TryGetValue(lrclibKey, out var hit) && hit.Until > _clock()) lrclib = hit.Result;
-        lrclib ??= await LookUp(server, title, artist, album, seconds, combined);
+        lrclib ??= await LookUp(server, title, artist, album, seconds, combined, traditional);
         var (plus, failed) = await asked;
         var result = Merge(plus, lrclib, title, seconds);
         long keep;
