@@ -5192,64 +5192,65 @@ body.wear-fade .card { border-color: color-mix(in srgb, var(--line) calc(100% - 
 
 /* fork: a low card. A size query on the card styles only what is inside it, never .w-media itself, so upstream's rule for
    this height (no cover, no title, "centred" buttons) left the buttons at the top over an empty half. Here the cover takes
-   the height at the start, and beside it stand the track, the bar and the buttons. */
+   the height at the start, and beside it stand the track, the bar and the buttons.
+   Not for upstream's looks "Cover behind everything" and "One row" (v0.13.9): those have a low layout of their own. */
 @container (max-height: 110px) {
-  .w-media .m-top { display: block; flex: 0 0 auto; margin-block-start: -5px; }
-  .w-media .m-controls { gap: 2px; margin-block-end: -5px; }
-  .w-media .ic:not(.sm), .w-media .ic[data-media] { width: 44px; height: 44px; }
-  .w-media .m-app { display: none; }
-  .w-media .m-text { gap: 0; }
-  .w-media .m-title, .w-media.media-no-art .m-title { -webkit-line-clamp: 1; font-size: clamp(14px, 16cqh, 18px); }
-  .w-media .m-artist, .w-media.media-no-art .m-artist { font-size: clamp(11px, 12.5cqh, 14px); }
-  .w-media.media-no-sub .m-title { -webkit-line-clamp: 2; }
-  .w-media.media-no-title .m-artist { font-size: clamp(13px, 15cqh, 17px); }
-  .w-media .m-service { top: 0; }
-  .w-media .m-service svg { width: 20px; height: 20px; }
-  .w-media:has(.m-service:not(:empty)) .m-text { padding-inline-end: 28px; }
-  .w-media:has(.m-swap:not([hidden])) .m-text { padding-inline-end: 92px; }
-  .w-media.media-no-art.media-centered .m-text { padding-inline: 28px; }
-  .w-media .m-controls [data-media=prev] { margin-inline-start: -10px; }
-  .w-media:is(.media-centered, .media-no-volume) .m-controls [data-media=prev] { margin-inline-start: 0; }
-  .w-media.media-no-text::after { content: ""; flex: 1 1 0; }
-  .w-media.media-no-text .m-top { flex: 1 1 0; }
-  .w-media.media-no-controls.media-no-progress .m-text { height: calc(100cqh + 10px); }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-top { display: block; flex: 0 0 auto; margin-block-start: -5px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-controls { gap: 2px; margin-block-end: -5px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .ic:not(.sm), .w-media:where(:not(.media-look-cover, .media-look-row)) .ic[data-media] { width: 44px; height: 44px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-app { display: none; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-text { gap: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-title, .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-art .m-title { -webkit-line-clamp: 1; font-size: clamp(14px, 16cqh, 18px); }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-artist, .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-art .m-artist { font-size: clamp(11px, 12.5cqh, 14px); }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-sub .m-title { -webkit-line-clamp: 2; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-title .m-artist { font-size: clamp(13px, 15cqh, 17px); }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-service { top: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-service svg { width: 20px; height: 20px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):has(.m-service:not(:empty)) .m-text { padding-inline-end: 28px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):has(.m-swap:not([hidden])) .m-text { padding-inline-end: 92px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-art.media-centered .m-text { padding-inline: 28px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-controls [data-media=prev] { margin-inline-start: -10px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):is(.media-centered, .media-no-volume) .m-controls [data-media=prev] { margin-inline-start: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text::after { content: ""; flex: 1 1 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text .m-top { flex: 1 1 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-controls.media-no-progress .m-text { height: calc(100cqh + 10px); }
 }
 /* the bar fits above the buttons, without its times */
 @container (max-height: 110px) and (min-height: 84px) {
-  .w-media:not(.media-no-progress) .m-progress { display: block; margin-block: -3px; }
-  .w-media .m-progress .times { display: none; }
-  .w-media .bar { height: 12px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):not(.media-no-progress) .m-progress { display: block; margin-block: -3px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-progress .times { display: none; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .bar { height: 12px; }
 }
 @container (max-height: 110px) and (min-width: 300px) {
-  .w-media .art-wrap, .w-media.media-no-text .art-wrap { position: absolute; top: 0; inset-inline-start: 0; height: calc(100cqh + 10px); width: calc(100cqh + 10px); max-height: none; border-radius: 12px; }
-  .w-media:not(.media-no-art) :is(.m-text, .m-progress, .m-controls) { margin-inline-start: calc(100cqh + 24px); }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .art-wrap, .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text .art-wrap { position: absolute; top: 0; inset-inline-start: 0; height: calc(100cqh + 10px); width: calc(100cqh + 10px); max-height: none; border-radius: 12px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):not(.media-no-art) :is(.m-text, .m-progress, .m-controls) { margin-inline-start: calc(100cqh + 24px); }
 }
 /* too narrow for a cover beside the buttons, unless the cover is all there is */
 @container (max-height: 110px) and (max-width: 299.9px) {
-  .w-media:not(.media-no-text.media-no-controls) .art-wrap { display: none; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):not(.media-no-text.media-no-controls) .art-wrap { display: none; }
 }
 /* nothing but the cover: in the middle */
 @container (max-height: 110px) {
-  .w-media.media-no-text.media-no-controls.media-no-progress .m-top { display: flex; margin-block: -5px; }
-  .w-media.media-no-text.media-no-controls.media-no-progress .art-wrap { position: relative; }
-  .w-media.media-no-text.media-no-controls.media-no-progress::after { content: none; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text.media-no-controls.media-no-progress .m-top { display: flex; margin-block: -5px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text.media-no-controls.media-no-progress .art-wrap { position: relative; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text.media-no-controls.media-no-progress::after { content: none; }
 }
-@container (max-height: 110px) and (max-width: 379.9px) and (min-width: 300px) { .w-media:not(.media-no-art) .vol-val { display: none; } }
+@container (max-height: 110px) and (max-width: 379.9px) and (min-width: 300px) { .w-media:where(:not(.media-look-cover, .media-look-row)):not(.media-no-art) .vol-val { display: none; } }
 /* a single row: a small cover, the track, and the buttons at the end; the volume only where no text needs the room */
 @container (max-height: 69.9px) {
-  .w-media .m-top { display: flex; height: 100cqh; margin-block: 0; gap: 12px; margin-inline-end: 136px; }
-  .w-media.media-has-listen .m-top { margin-inline-end: 180px; }
-  .w-media:is(.media-no-text, .media-no-controls) .m-top { margin-inline-end: 0; }
-  .w-media .art-wrap, .w-media.media-no-text .art-wrap { position: relative; flex: 0 0 auto; height: calc(100cqh + 16px); width: calc(100cqh + 16px); border-radius: 8px; }
-  .w-media:not(.media-no-art) .m-text { margin-inline-start: 0; }
-  .w-media .m-text { flex: 1; padding-inline-end: 0; }
-  .w-media .m-title, .w-media.media-no-art .m-title { font-size: 14px; }
-  .w-media .m-artist, .w-media.media-no-art .m-artist { font-size: 11px; }
-  .w-media .m-head-actions, .w-media .m-service, .w-media:not(.media-no-text) .vol { display: none; }
-  .w-media .m-controls { position: absolute; top: 50%; transform: translateY(-50%); inset-inline-end: 14px; margin: 0; }
-  .w-media.media-no-text:not(.media-no-controls) .m-top { justify-content: flex-start; }
-  .w-media.media-no-text .m-controls { inset-inline-start: 14px; margin-inline-start: 0; }
-  .w-media.media-no-text:not(.media-no-art) .m-controls { inset-inline-start: calc(100cqh + 42px); }
-  .w-media .ic:not(.sm), .w-media .ic[data-media] { width: 40px; height: 40px; }
-  .w-media .m-controls [data-media=prev] { margin-inline-start: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-top { display: flex; height: 100cqh; margin-block: 0; gap: 12px; margin-inline-end: 136px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-has-listen .m-top { margin-inline-end: 180px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):is(.media-no-text, .media-no-controls) .m-top { margin-inline-end: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .art-wrap, .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text .art-wrap { position: relative; flex: 0 0 auto; height: calc(100cqh + 16px); width: calc(100cqh + 16px); border-radius: 8px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)):not(.media-no-art) .m-text { margin-inline-start: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-text { flex: 1; padding-inline-end: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-title, .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-art .m-title { font-size: 14px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-artist, .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-art .m-artist { font-size: 11px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-head-actions, .w-media:where(:not(.media-look-cover, .media-look-row)) .m-service, .w-media:where(:not(.media-look-cover, .media-look-row)):not(.media-no-text) .vol { display: none; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-controls { position: absolute; top: 50%; transform: translateY(-50%); inset-inline-end: 14px; margin: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text:not(.media-no-controls) .m-top { justify-content: flex-start; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text .m-controls { inset-inline-start: 14px; margin-inline-start: 0; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)).media-no-text:not(.media-no-art) .m-controls { inset-inline-start: calc(100cqh + 42px); }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .ic:not(.sm), .w-media:where(:not(.media-look-cover, .media-look-row)) .ic[data-media] { width: 40px; height: 40px; }
+  .w-media:where(:not(.media-look-cover, .media-look-row)) .m-controls [data-media=prev] { margin-inline-start: 0; }
 }
