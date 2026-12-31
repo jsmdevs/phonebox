@@ -13,7 +13,7 @@
   const codeId = (c) => (c.temp != null ? `${c.mode}-${c.temp}` : c.mode);
   const codeName = (c) => t('panel.ac.mode.' + c.mode) + (c.temp != null ? ` ${c.temp}°` : '');
   const dirty = () => JSON.stringify(cfg) !== saved;
-  let remotes = [], sensors = [], learning = false;
+  let remotes = [], sensors = [], irRemotes = [], learning = false;
 
   // ---------------------------------------------------------------- air conditioner
   const acState = (text) => { $('acState').textContent = text; };
@@ -23,11 +23,20 @@
     const list = ac.host && !remotes.some((d) => d.mac === ac.mac) ? [{ host: ac.host, mac: ac.mac, name: '' }, ...remotes] : remotes;
     $('acSel').replaceChildren(h('option', { value: '' }, t('s.ac.pick')),
       ...list.map((d) => h('option', { value: d.host, selected: d.host === ac.host }, `BroadLink ${d.host}${d.locked ? ' · ' + t('s.ac.locked') : ''}`)));
-    const tcl = ac.protocol === 'tcl112';
+    const tcl = ac.protocol === 'tcl112', tuya = ac.provider === 'tuya';
+    $('acVia').value = tuya ? 'tuya' : 'broadlink';
     $('acProto').value = tcl ? 'tcl112' : '';
-    $('acMode').closest('.field').hidden = $('acLearn').hidden = $('acCodes').hidden = tcl;
+    // through Smart Life: power, mode, temperature and fan in its cloud; the TCL signal adds eco and the louvres
+    $('acProto').options[0].textContent = t(tuya ? 's.ac.protoBasic' : 's.ac.protoLearn');
+    $('acSel').closest('.field').hidden = $('acFind').hidden = tuya;
+    $('acIr').closest('.field').hidden = $('acIrLoad').hidden = !tuya;
+    const cur = ac.device && ac.remote ? `${ac.device}/${ac.remote}` : '';
+    const irs = !cur || irRemotes.some((r) => `${r.device}/${r.remote}` === cur) ? irRemotes : [{ device: ac.device, remote: ac.remote, name: ac.name || ac.remote, deviceName: '' }, ...irRemotes];
+    $('acIr').replaceChildren(h('option', { value: '' }, t('s.ac.irPick')),
+      ...irs.map((r) => h('option', { value: `${r.device}/${r.remote}`, selected: `${r.device}/${r.remote}` === cur }, r.deviceName ? `${r.name} · ${r.deviceName}` : r.name)));
+    $('acMode').closest('.field').hidden = $('acLearn').hidden = $('acCodes').hidden = tcl || tuya;
     $('acLearn').disabled = learning || !ac.host;
-    for (const id of ['acFrom', 'acTo']) $(id).closest('.field').hidden = tcl || !['cool', 'heat'].includes($('acMode').value);
+    for (const id of ['acFrom', 'acTo']) $(id).closest('.field').hidden = tcl || tuya || !['cool', 'heat'].includes($('acMode').value);
     const order = ['off', 'cool', 'heat', 'dry', 'fan', 'auto'];
     const codes = [...ac.codes].sort((a, b) => order.indexOf(a.mode) - order.indexOf(b.mode) || (a.temp ?? 0) - (b.temp ?? 0));
     $('acCodes').replaceChildren(...codes.map((c) => h('span', { class: 'row', style: 'gap:4px;display:inline-flex' },
@@ -56,6 +65,20 @@
     acState(!remotes.length ? t('s.ac.noneFound') : remotes.some((d) => d.locked) ? t('panel.rem.err.locked') : t('s.ac.found', { n: remotes.length }));
   };
   $('acProto').onchange = (e) => { cfg.aircon.protocol = e.target.value || null; renderAircon(); changed(); };
+  $('acVia').onchange = (e) => { cfg.aircon.provider = e.target.value; acState(''); renderAircon(); changed(); };
+  $('acIr').onchange = (e) => {
+    const [device, remote] = e.target.value ? e.target.value.split('/') : [null, null];
+    Object.assign(cfg.aircon, { device, remote, name: irRemotes.find((r) => r.device === device && r.remote === remote)?.name || null });
+    renderAircon(); changed();
+  };
+  $('acIrLoad').onclick = async () => {
+    acState(t('s.battery.tuya.loading'));
+    const j = await post('/api/tuya/irremotes', cfg.tuya).catch(() => ({ error: t('s.battery.tuya.failed') }));
+    irRemotes = (j.remotes || []).filter((r) => r.aircon);
+    if (irRemotes.length === 1 && !cfg.aircon.remote) { Object.assign(cfg.aircon, { device: irRemotes[0].device, remote: irRemotes[0].remote, name: irRemotes[0].name }); changed(); }
+    renderAircon();
+    acState(j.error || t(irRemotes.length ? 's.ac.irFound' : 's.ac.irNone', { n: irRemotes.length }));
+  };
   $('acMode').onchange = renderAircon;
   // Learns a run of temperatures one press after another: the remote is left one degree below, and each "+" is the next one.
   $('acLearn').onclick = async () => {
