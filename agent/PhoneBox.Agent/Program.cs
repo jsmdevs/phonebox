@@ -194,6 +194,7 @@ builder.Services.AddSingleton<ApprovalStore>();
 builder.Services.AddSingleton<CopilotApprovals>();
 builder.Services.AddSingleton<HomeAssistant>();
 builder.Services.AddSingleton<TuyaCloud>();
+builder.Services.AddSingleton<TuyaLocal>(); // fork patch
 builder.Services.AddSingleton<AirconService>();
 builder.Services.AddSingleton<RoomSensor>();
 builder.Services.AddSingleton(sp => new HueService(sp.GetRequiredService<ConfigStore>()));

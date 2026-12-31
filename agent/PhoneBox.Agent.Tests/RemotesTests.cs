@@ -278,6 +278,194 @@ public sealed class RemotesTests
         public void Dispose() => _udp.Dispose();
     }
 
+    private static readonly byte[] DeviceKey = Encoding.ASCII.GetBytes("0123456789abcdef");
+
+    [Fact]
+    public async Task ATuyaFrameReadsBack()
+    {
+        var payload = TuyaLocal.Encrypt(DeviceKey, """{"dps":{"1":233}}"""u8.ToArray());
+        var frame = TuyaLocal.Frame(5, 10, payload);
+        Assert.Equal(0xAA55u, BinaryPrimitives.ReadUInt32BigEndian(frame.AsSpan(frame.Length - 4)));
+        Assert.Equal(TuyaLocal.Crc32(frame.AsSpan(0, frame.Length - 8)), BinaryPrimitives.ReadUInt32BigEndian(frame.AsSpan(frame.Length - 8)));
+        var (cmd, body) = await TuyaLocal.ReadFrameAsync(new MemoryStream(frame), CancellationToken.None);
+        Assert.Equal(10, cmd);
+        Assert.Equal("""{"dps":{"1":233}}""", Encoding.UTF8.GetString(TuyaLocal.Decrypt(DeviceKey, body)));
+        Assert.Equal(0xCBF43926u, TuyaLocal.Crc32("123456789"u8)); // the usual check value
+    }
+
+    [Fact]
+    public void ADeviceIsFoundByItsBroadcast()
+    {
+        var json = """{"ip":"192.168.1.9","gwId":"ebd2387d4c640acdf4pcek","active":2,"encrypt":true,"productKey":"x","version":"3.3"}"""u8.ToArray();
+        var plain = TuyaLocal.Frame(0, 19, [0, 0, 0, 0, .. json]);
+        var hidden = TuyaLocal.Frame(0, 19, [0, 0, 0, 0, .. TuyaLocal.Encrypt(System.Security.Cryptography.MD5.HashData("yGAdlopoPVldABfn"u8), json)]);
+        Assert.Equal(("ebd2387d4c640acdf4pcek", "3.3"), TuyaLocal.Broadcast(plain, false));
+        Assert.Equal(("ebd2387d4c640acdf4pcek", "3.3"), TuyaLocal.Broadcast(hidden, true));
+        Assert.Null(TuyaLocal.Broadcast(hidden, false));
+        Assert.Null(TuyaLocal.Broadcast([1, 2, 3], true));
+    }
+
+    [Fact]
+    public async Task ASensorIsReadOnTheNetwork()
+    {
+        using var device = new FakeTuyaDevice();
+        var local = new TuyaLocal { Port = device.Port };
+        local.Pin("ir1", IPAddress.Loopback, DeviceKey);
+        Assert.True(local.Near("ir1"));
+        var dps = await local.QueryAsync("ir1", CancellationToken.None);
+        Assert.Equal(233, dps["1"].GetInt32());
+        using var cloud = new FakeTuyaIr();
+        var reading = await new TuyaCloud(cloud.Endpoint).ReadSensorLocallyAsync("ir1", local, new TuyaConfig { AccessId = "id", AccessSecret = "secret" }, CancellationToken.None);
+        Assert.Equal((23.3, 60.0, 92, false), (reading.Temp, reading.Humidity, reading.Battery, reading.BatteryLow));
+        Assert.NotNull(reading.At);
+    }
+
+    [Fact]
+    public async Task SmartLifeTakesTheBasicsAndTheNetworkTheRest()
+    {
+        using var device = new FakeTuyaDevice();
+        using var cloud = new FakeTuyaIr();
+        var dir = Directory.CreateTempSubdirectory("phonebox-aircon-").FullName;
+        try
+        {
+            var store = new ConfigStore(Path.Combine(dir, "config.json"));
+            Assert.Null(store.Save("""{"tuya":{"accessId":"id","accessSecret":"secret"},"aircon":{"provider":"tuya","device":"ir1","remote":"ac1","protocol":"tcl112"}}"""));
+            var local = new TuyaLocal { Port = device.Port };
+            local.Pin("ir1", IPAddress.Loopback, DeviceKey);
+            var ac = new AirconService(store, NullLogger<AirconService>.Instance, new Broadlink(), new TuyaCloud(cloud.Endpoint), local, TimeSpan.Zero);
+            string SignalOf(string json) => JsonDocument.Parse(JsonDocument.Parse(json).RootElement.GetProperty("dps").GetProperty("201").GetString()!).RootElement.GetProperty("key1").GetString()!;
+
+            // power, mode, temperature and fan: Smart Life; the louvre on top: the network
+            var order = new AirconState("cool", 24, 0, "auto", SwingV: true);
+            Assert.Null(await ac.SendStateAsync(order, CancellationToken.None));
+            Assert.Equal("""{"power":1,"mode":0,"temp":24,"wind":0}""", Assert.Single(cloud.Commands));
+            Assert.Equal(JsonDocument.Parse(TuyaAircon.Signal(Tcl112.Tidy(order)!)).RootElement.GetProperty("key1").GetString(), SignalOf(Assert.Single(device.Controls)));
+            // only the louvre: the network alone
+            Assert.Null(await ac.SendStateAsync(order with { SwingV = false }, CancellationToken.None));
+            Assert.Single(cloud.Commands);
+            Assert.Equal(2, device.Controls.Count);
+            // a new temperature without extras: Smart Life alone
+            Assert.Null(await ac.SendStateAsync(order with { Temp = 25, SwingV = false }, CancellationToken.None));
+            Assert.Equal("""{"power":1,"mode":0,"temp":25,"wind":0}""", cloud.Commands[1]);
+            Assert.Equal(2, device.Controls.Count);
+            // off keeps the last mode and temperature in Smart Life
+            Assert.Null(await ac.SendStateAsync(new("off", null, 0), CancellationToken.None));
+            Assert.Equal("""{"power":0,"mode":0,"temp":25,"wind":0}""", cloud.Commands[2]);
+
+            // Smart Life down: the whole order on the network, and the widget says Smart Life did not see it
+            cloud.Refuse = true;
+            Assert.Null(await ac.SendStateAsync(new("heat", 27, 0), CancellationToken.None));
+            Assert.Equal(3, device.Controls.Count);
+            var state = JsonSerializer.SerializeToElement(await ac.StateAsync(CancellationToken.None));
+            Assert.Equal("local", state.GetProperty("last").GetProperty("Via").GetString());
+            cloud.Refuse = false;
+
+            // a change in the Smart Life app shows in the widget
+            var later = new AirconService(store, NullLogger<AirconService>.Instance, new Broadlink(), new TuyaCloud(cloud.Endpoint), local, TimeSpan.Zero);
+            cloud.Status = """{"power":"1","mode":"4","temp":"26","wind":"0"}""";
+            state = JsonSerializer.SerializeToElement(await later.StateAsync(CancellationToken.None));
+            Assert.Equal("local", state.GetProperty("last").GetProperty("Via").GetString()); // the cloud is behind our last order: not news
+            Assert.Equal(["eco", "swingV", "swingH"], state.GetProperty("full").GetProperty("extras").EnumerateArray().Select(e => e.GetString()));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task AChangeInTheSmartLifeAppReachesTheWidget()
+    {
+        using var cloud = new FakeTuyaIr { Status = """{"power":"1","mode":"1","temp":"27","wind":"2"}""" };
+        var dir = Directory.CreateTempSubdirectory("phonebox-aircon-").FullName;
+        try
+        {
+            var store = new ConfigStore(Path.Combine(dir, "config.json"));
+            Assert.Null(store.Save("""{"tuya":{"accessId":"id","accessSecret":"secret"},"aircon":{"provider":"tuya","device":"ir1","remote":"ac1"}}"""));
+            var ac = new AirconService(store, NullLogger<AirconService>.Instance, new Broadlink(), new TuyaCloud(cloud.Endpoint), new TuyaLocal(), TimeSpan.Zero);
+            var state = JsonSerializer.SerializeToElement(await ac.StateAsync(CancellationToken.None));
+            var last = state.GetProperty("last");
+            Assert.Equal(("heat", 27, "med", "app"), (last.GetProperty("Mode").GetString(), last.GetProperty("Temp").GetInt32(), last.GetProperty("Fan").GetString(), last.GetProperty("Via").GetString()));
+            Assert.Empty(state.GetProperty("full").GetProperty("extras").EnumerateArray()); // no TCL signal: only what Smart Life has
+            Assert.Equal(["auto", "low", "med", "high"], state.GetProperty("full").GetProperty("fans").EnumerateArray().Select(e => e.GetString()));
+            // without the TCL signal eco cannot go out, and Smart Life's fan mode has no auto speed
+            Assert.Null(await ac.SendStateAsync(new("fan", null, 0, "auto", Eco: true, SwingV: true), CancellationToken.None));
+            Assert.Equal("""{"power":1,"mode":3,"temp":27,"wind":1}""", Assert.Single(cloud.Commands));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>A Smart Life device speaking Tuya 3.3 on the network: answers a query and records controls.</summary>
+    private sealed class FakeTuyaDevice : IDisposable
+    {
+        private readonly TcpListener _server = new(IPAddress.Loopback, 0);
+        public List<string> Controls { get; } = [];
+        public int Port => ((IPEndPoint)_server.LocalEndpoint).Port;
+        public FakeTuyaDevice() { _server.Start(); _ = Serve(); }
+
+        private async Task Serve()
+        {
+            try
+            {
+                while (true)
+                {
+                    using var client = await _server.AcceptTcpClientAsync();
+                    var stream = client.GetStream();
+                    var (cmd, body) = await TuyaLocal.ReadFrameAsync(stream, CancellationToken.None);
+                    if (body.AsSpan().StartsWith("3.3"u8)) body = body[15..];
+                    var json = Encoding.UTF8.GetString(TuyaLocal.Decrypt(DeviceKey, body));
+                    if (cmd == 7) { lock (Controls) Controls.Add(json); await stream.WriteAsync(TuyaLocal.Frame(1, 7, [0, 0, 0, 0])); }
+                    else await stream.WriteAsync(TuyaLocal.Frame(1, 10, [0, 0, 0, 0, .. TuyaLocal.Encrypt(DeviceKey, """{"dps":{"1":233,"2":60,"3":"high","4":92,"201":"{}"}}"""u8.ToArray())]));
+                    await Task.Delay(50);
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or IOException) { }
+        }
+
+        public void Dispose() => _server.Stop();
+    }
+
+    /// <summary>Tuya's cloud for an infrared remote with an air conditioner in it.</summary>
+    private sealed class FakeTuyaIr : IDisposable
+    {
+        private readonly HttpListener _server = TestPorts.Listen();
+        public List<string> Commands { get; } = [];
+        public bool Refuse { get; set; }
+        public string Status { get; set; } = """{"power":"0","mode":"0","temp":"24","wind":"0"}""";
+        public string Endpoint => _server.Prefixes.Single().TrimEnd('/');
+        public FakeTuyaIr() => _ = Serve();
+
+        private async Task Serve()
+        {
+            try
+            {
+                while (true)
+                {
+                    var c = await _server.GetContextAsync();
+                    var path = c.Request.Url!.AbsolutePath;
+                    var body = await new StreamReader(c.Request.InputStream).ReadToEndAsync();
+                    const string no = """{"success":false,"code":1100,"msg":"no"}""";
+                    var answer = path switch
+                    {
+                        "/v1.0/token" => """{"success":true,"result":{"access_token":"t","expire_time":7200}}""",
+                        "/v2.0/cloud/thing/ir1/model" => """{"success":true,"result":{"model":"{\"services\":[{\"properties\":[{\"abilityId\":1,\"code\":\"temp_current\",\"typeSpec\":{\"type\":\"value\",\"scale\":1}},{\"abilityId\":2,\"code\":\"humidity_value\",\"typeSpec\":{\"type\":\"value\",\"scale\":0}},{\"abilityId\":4,\"code\":\"battery_percentage\",\"typeSpec\":{\"type\":\"value\",\"scale\":0}},{\"abilityId\":201,\"code\":\"ir_send\",\"typeSpec\":{\"type\":\"string\"}}]}]}"}}""",
+                        "/v2.0/infrareds/ir1/remotes/ac1/ac/status" => $$"""{"success":true,"result":{{Status}}}""",
+                        "/v2.0/infrareds/ir1/air-conditioners/ac1/scenes/command" when !Refuse => Command(body),
+                        _ => no,
+                    };
+                    await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer));
+                    c.Response.Close();
+                }
+            }
+            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException) { }
+        }
+
+        private string Command(string body)
+        {
+            lock (Commands) Commands.Add(body);
+            return """{"success":true,"result":true}""";
+        }
+
+        public void Dispose() => _server.Close();
+    }
+
     private sealed class FakeTuyaSensor : IDisposable
     {
         private readonly HttpListener _server = TestPorts.Listen();

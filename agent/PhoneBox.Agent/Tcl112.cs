@@ -43,23 +43,30 @@ internal static class Tcl112
         return [details, state];
     }
 
+    /// <summary>The order as mark and space lengths, in microseconds.</summary>
+    public static List<int> Pulses(AirconState order)
+    {
+        var pulses = new List<int>();
+        var messages = Messages(order);
+        for (var m = 0; m < messages.Length; m++)
+        {
+            pulses.Add(3000); pulses.Add(1640);
+            foreach (var b in messages[m])
+                for (var bit = 0; bit < 8; bit++) { pulses.Add(470); pulses.Add((b >> bit & 1) != 0 ? 1110 : 350); }
+            pulses.Add(470); pulses.Add(m == 0 ? 70_180 : 101_500);
+        }
+        return pulses;
+    }
+
     /// <summary>The order as a BroadLink remote sends it.</summary>
     public static byte[] Broadlink(AirconState order)
     {
         var body = new List<byte>();
-        void Pulse(int us)
+        foreach (var us in Pulses(order))
         {
             var ticks = (us * 269 + 4096) / 8192; // BroadLink counts in 8192/269 µs
             if (ticks > 255) { body.Add(0); body.Add((byte)(ticks >> 8)); }
             body.Add((byte)ticks);
-        }
-        var messages = Messages(order);
-        for (var m = 0; m < messages.Length; m++)
-        {
-            Pulse(3000); Pulse(1640);
-            foreach (var b in messages[m])
-                for (var bit = 0; bit < 8; bit++) { Pulse(470); Pulse((b >> bit & 1) != 0 ? 1110 : 350); }
-            Pulse(470); Pulse(m == 0 ? 70_180 : 101_500);
         }
         var data = new byte[4 + body.Count];
         data[0] = 0x26;

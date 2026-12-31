@@ -88,7 +88,12 @@ public sealed partial class TuyaCloud
                 if (Str(s, "code") is { } code && s.TryGetProperty("value", out var v))
                     values[code] = (v, s.TryGetProperty("time", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt64(out var ms) && ms > 0 ? ms : null);
 
-        var scales = await ScalesAsync(id, settings);
+        return Reading(values, await ScalesAsync(id, settings));
+    }
+
+    /// <summary>A reading from the values of a sensor (code → value and when it was reported) and their decimals.</summary>
+    internal static RoomReading Reading(Dictionary<string, (JsonElement Value, long? At)> values, Dictionary<string, int> scales)
+    {
         double? Number(string? code, int guess) => code is not null && values[code].Value is { ValueKind: JsonValueKind.Number } n
             ? Math.Round(n.GetDouble() / Math.Pow(10, scales.TryGetValue(code, out var scale) ? scale : guess), 1) : null;
         var tempCode = TempCodes.FirstOrDefault(values.ContainsKey);
@@ -101,6 +106,28 @@ public sealed partial class TuyaCloud
             || values.TryGetValue("battery_state", out var state) && state.Value is { ValueKind: JsonValueKind.String } b && b.GetString() == "low";
         var at = new[] { tempCode, humidityCode }.Where(c => c is not null).Max(c => values[c!].At);
         return new(temp, humidity, battery, low, at);
+    }
+
+    /// <summary>The usual data points of a temperature and humidity sensor, when Tuya cannot be asked for its own.</summary>
+    private static readonly Dictionary<string, TuyaPoint> UsualPoints = new()
+    {
+        ["1"] = new("temp_current", 1), ["2"] = new("humidity_value", 0), ["3"] = new("battery_state", 0), ["4"] = new("battery_percentage", 0),
+    };
+
+    /// <summary>The sensor's values read on the home network, without the cloud: they are the current ones.</summary>
+    internal async Task<RoomReading> ReadSensorLocallyAsync(string id, TuyaLocal local, TuyaConfig settings, CancellationToken ct)
+    {
+        Dictionary<string, TuyaPoint> points;
+        try { points = await PointsAsync(id, settings); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { points = UsualPoints; }
+        if (points.Count == 0) points = UsualPoints;
+        var dps = await local.QueryAsync(id, ct);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var values = new Dictionary<string, (JsonElement Value, long? At)>();
+        foreach (var (dp, value) in dps)
+            if (points.TryGetValue(dp, out var p)) values[p.Code] = (value, now);
+        if (!TempCodes.Any(values.ContainsKey) && !HumidityCodes.Any(values.ContainsKey)) throw new TuyaLocal.LocalException("the device sent no temperature");
+        return Reading(values, points.ToDictionary(p => p.Value.Code, p => p.Value.Scale));
     }
 
     /// <summary>How many decimals each value carries (215 with scale 1 is 21.5), from the device's specification; asked once.</summary>
@@ -130,16 +157,17 @@ public sealed partial class TuyaCloud
     }
 }
 
-/// <summary>The Room sensor widget's reading. Tuya's free plan counts calls, so it is asked every 5 minutes at most, and
-/// only while a widget asks.</summary>
-public sealed class RoomSensor(ConfigStore config, TuyaCloud tuya)
+/// <summary>The Room sensor widget's reading. A sensor that is heard on the home network (one that stays plugged in) is
+/// read there every 10 seconds; otherwise Tuya's cloud, whose free plan counts calls, is asked every 5 minutes at most.
+/// Both only while a widget asks.</summary>
+internal sealed class RoomSensor(ConfigStore config, TuyaCloud tuya, TuyaLocal local, ILogger<RoomSensor> log)
 {
-    private static readonly TimeSpan Every = TimeSpan.FromMinutes(5), AfterError = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan Every = TimeSpan.FromMinutes(5), AfterError = TimeSpan.FromMinutes(2), Nearby = TimeSpan.FromSeconds(10);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string _for = "";
-    private DateTime _until;
+    private DateTime _until, _cloudUntil;
     private RoomReading? _reading;
-    private string? _error;
+    private string? _error, _via, _localError;
 
     public async Task<object> ReadAsync()
     {
@@ -149,13 +177,29 @@ public sealed class RoomSensor(ConfigStore config, TuyaCloud tuya)
         try
         {
             var key = $"{id}/{c.Tuya.Region}/{c.Tuya.AccessId}/{c.Tuya.AccessSecret}";
-            if (key != _for) { _for = key; _until = default; _reading = null; _error = null; }
-            if (DateTime.UtcNow >= _until)
+            if (key != _for) { _for = key; _until = _cloudUntil = default; _reading = null; _error = _via = null; }
+            var now = DateTime.UtcNow;
+            if (now >= _until)
             {
-                try { _reading = await tuya.ReadSensorAsync(id, c.Tuya); _error = null; _until = DateTime.UtcNow + Every; }
-                catch (Exception ex) { _error = ex is TaskCanceledException ? "Tuya did not answer" : ex.Message; _until = DateTime.UtcNow + AfterError; }
+                _until = now + Nearby;
+                var done = false;
+                if (local.Near(id))
+                    try
+                    {
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                        (_reading, _error, _via, done) = (await tuya.ReadSensorLocallyAsync(id, local, c.Tuya, cts.Token), null, "local", true);
+                        _localError = null;
+                    }
+                    catch (Exception ex) when (ex is TuyaLocal.LocalException or OperationCanceledException or IOException)
+                    {
+                        if (_localError != ex.Message) log.LogInformation("room sensor on the network: {Msg}", ex.Message);
+                        _localError = ex.Message;
+                    }
+                if (!done && now >= _cloudUntil)
+                    try { (_reading, _error, _via) = (await tuya.ReadSensorAsync(id, c.Tuya), null, "cloud"); _cloudUntil = now + Every; }
+                    catch (Exception ex) { _error = ex is TaskCanceledException ? "Tuya did not answer" : ex.Message; _cloudUntil = now + AfterError; }
             }
-            return new { configured = true, name = c.RoomSensor.Name, reading = _reading, error = _error };
+            return new { configured = true, name = c.RoomSensor.Name, reading = _reading, error = _error, via = _via };
         }
         finally { _gate.Release(); }
     }

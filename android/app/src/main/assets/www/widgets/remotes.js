@@ -26,7 +26,8 @@ async function post(path) {
 
 // ---------------------------------------------------------------- air conditioner
 // Infrared only goes one way: what shows is the last order sent from here, and the widget says so. A provider that does
-// know the unit's state sets "reported".
+// know the unit's state sets "reported". Through a Smart Life remote the last order can also come from the Smart Life app
+// (last.via "app"), or have gone out without Smart Life seeing it (last.via "local").
 W.aircon = {
   needs: ['tick'],
   create(box, { o }) {
@@ -61,12 +62,15 @@ W.aircon = {
     let data = null, failed = false, sending = false, picked = null, timer = 0, gone = false;
     let degrees = store.get('ac-last', null)?.temp ?? 24; // what a mode with no temperature goes back to
     const heats = (mode) => mode === 'cool' || mode === 'heat';
-    const fansOf = (mode) => (heats(mode) ? data.full.fans : data.full.fans.filter((f) => f !== 'turbo'));
+    // a Smart Life remote's fan mode has no auto speed (noAutoFan)
+    const fansOf = (mode) => data.full.fans.filter((f) => (heats(mode) || f !== 'turbo') && !(f === 'auto' && data.full.noAutoFan?.includes(mode)));
+    const has = (extra) => !data.full.extras || data.full.extras.includes(extra);
     /** A whole state the unit can be in, for a TCL (Tcl112.cs tidies it the same way). */
     const whole = (s) => {
       if (s.temp != null) degrees = Math.min(data.full.max, Math.max(data.full.min, s.temp));
       const warm = heats(s.mode);
-      const x = { mode: s.mode, temp: warm ? degrees : null, fan: s.mode === 'dry' ? 'low' : !warm && s.fan === 'turbo' ? 'high' : s.fan || 'auto', eco: warm && !!s.eco, swingV: !!s.swingV, swingH: !!s.swingH };
+      const fans = fansOf(s.mode), fan = s.mode === 'dry' ? 'low' : !warm && s.fan === 'turbo' ? 'high' : s.fan || 'auto';
+      const x = { mode: s.mode, temp: warm ? degrees : null, fan: s.mode === 'dry' || fans.includes(fan) ? fan : fans[0], eco: warm && has('eco') && !!s.eco, swingV: has('swingV') && !!s.swingV, swingH: has('swingH') && !!s.swingH };
       return { ...x, id: JSON.stringify(x) };
     };
     const orders = () => (data?.codes || []).filter((c) => c.mode !== 'off');
@@ -141,6 +145,7 @@ W.aircon = {
         look('fan', t('panel.ac.fan.' + c.fan), c.fan !== 'auto', c.mode !== 'dry');
         look('eco', t(c.eco ? 'panel.ac.on' : 'panel.ac.no'), c.eco, heats(c.mode));
         for (const k of ['swingV', 'swingH']) look(k, t(c[k] ? 'panel.ac.moving' : 'panel.ac.fixed'), c[k]);
+        for (const k of ['eco', 'swingV', 'swingH']) chips[k].hidden = !has(k);
         plus.hidden = minus.hidden = !heats(c.mode);
         plus.disabled = dead || c.temp >= data.full.max;
         minus.disabled = dead || c.temp <= data.full.min;
@@ -156,7 +161,7 @@ W.aircon = {
       side.hidden = !ready || data.reported;
       state.textContent = !data ? t(failed ? 'panel.pcp.nc' : 'panel.pcp.checking') : !ready ? t('panel.pcp.unset') : on && c ? label(c) : data.last ? t('panel.ac.off') : t('panel.ac.none');
       sub.textContent = !data ? '' : !ready ? t('panel.ac.unsetHint') : dead ? t('panel.pcp.nc')
-        : sending ? t('panel.ac.sending') : data.last ? t(data.reported ? 'panel.ac.reported' : 'panel.ac.lastOrder', { time: timeOf(data.last.at) }) : '';
+        : sending ? t('panel.ac.sending') : data.last ? t(data.reported ? 'panel.ac.reported' : data.last.via === 'app' ? 'panel.ac.lastApp' : data.last.via === 'local' ? 'panel.ac.lastLocal' : 'panel.ac.lastOrder', { time: timeOf(data.last.at) }) : '';
       hint.textContent = ready && !on && c ? t('panel.ac.willBe', { state: label(c) }) : '';
       hint.hidden = !hint.textContent;
     }
@@ -181,8 +186,8 @@ W.room = {
       const r = data?.reading;
       const old = !!r?.at && Date.now() - r.at > STALE_MS;
       const line = !data ? (failed ? t('panel.pcNoAnswer') : '') : !data.configured ? t('panel.room.unset')
-        : !r ? data.error || t('panel.room.noData') : [data.error ? t('panel.room.cloudError') : '', r.at ? t('panel.room.reported', { ago: ago(r.at) }) : '', r.batteryLow ? t('panel.room.battery') : ''].filter(Boolean).join(' · ');
-      const key = JSON.stringify([r, line, old, data?.name]);
+        : !r ? data.error || t('panel.room.noData') : [data.error ? t('panel.room.cloudError') : '', data.via === 'local' ? t('panel.room.local') : r.at ? t('panel.room.reported', { ago: ago(r.at) }) : '', r.batteryLow ? t('panel.room.battery') : ''].filter(Boolean).join(' · ');
+      const key = JSON.stringify([r?.temp, r?.humidity, r?.batteryLow, line, old, data?.name]);
       if (key === shown) return;
       shown = key;
       title.replaceChildren(o.title || data?.name || t('panel.room.title'));
@@ -192,7 +197,8 @@ W.room = {
       foot.textContent = line;
     };
     render();
-    const tick = every(60_000, async () => { try { data = await api('/room', 'GET', 20_000); failed = false; } catch (_) { failed = true; } render(); return !failed; }, 15_000);
+    // the agent decides how fresh: every 10 s from a sensor on the home network, every 5 min from Tuya's cloud
+    const tick = every(15_000, async () => { try { data = await api('/room', 'GET', 20_000); failed = false; } catch (_) { failed = true; } render(); return !failed; }, 15_000);
     return { update: () => { tick(); render(); } };
   },
 };
