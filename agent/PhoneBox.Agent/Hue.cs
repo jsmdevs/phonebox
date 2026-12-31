@@ -391,8 +391,8 @@ internal static class HueApi
     public static void MapHue(this WebApplication app)
     {
         // the widget (also over Wi-Fi: Lan.cs)
-        app.MapGet("/api/hue", async (HueService hue, CancellationToken ct) => Results.Json(await hue.StateAsync(ct)));
-        app.MapPost("/api/hue/set", async (string? kind, string? id, bool? on, int? bri, string? look, string? scene, HueService hue, CancellationToken ct) =>
+        app.ForPhone("fork: the Hue widget").MapGet("/api/hue", async (HueService hue, CancellationToken ct) => Results.Json(await hue.StateAsync(ct)));
+        app.ForPhone("fork: the Hue widget's lights and scenes").MapPost("/api/hue/set", async (string? kind, string? id, bool? on, int? bri, string? look, string? scene, HueService hue, CancellationToken ct) =>
             await hue.SetAsync(kind, id, on, bri, look, ct, scene) is { } e ? Results.Json(new { code = e.Code, error = e.Message }, statusCode: 502) : Results.Json(new { ok = true }));
         // Settings (this computer only)
         app.MapPost("/api/hue/find", async (HueService hue, CancellationToken ct) => Results.Json(new { bridges = await hue.FindAsync(ct) }));

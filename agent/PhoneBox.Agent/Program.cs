@@ -1520,12 +1520,12 @@ app.MapPost("/api/isp/freebox/pair", async (FreeboxMonitor freebox, Cancellation
 app.MapDelete("/api/isp/freebox/pair", async (FreeboxMonitor freebox) => { await freebox.Disconnect(); return Results.Ok(); });
 // Fork patch, Game Bar widget: the last capture and a recording in progress (read from the captures folder), and the
 // Game Bar's own shortcuts pressed on this computer; both only for a Game Bar widget on an enabled page of the asking phone.
-app.MapGet("/api/gamebar", (string? widget, HttpRequest req, GameBar bar) =>
+app.ForPhone("fork: the Game Bar widget's state").MapGet("/api/gamebar", (string? widget, HttpRequest req, GameBar bar) =>
 {
     var (status, body) = bar.State(req.Headers["X-PhoneBox-Device"].ToString(), widget);
     return Results.Json(body, statusCode: status);
 });
-app.MapPost("/api/gamebar/{action}", (string action, string? widget, HttpRequest req, GameBar bar) =>
+app.ForPhone("fork: the Game Bar widget's buttons").MapPost("/api/gamebar/{action}", (string action, string? widget, HttpRequest req, GameBar bar) =>
 {
     var (status, body) = bar.Act(req.Headers["X-PhoneBox-Device"].ToString(), widget, action);
     return Results.Json(body, statusCode: status);
@@ -1548,7 +1548,7 @@ app.MapPost("/api/mqtt/test", async (MqttConfig body, ConfigStore cfg, Cancellat
 app.MapPost("/api/tuya/devices", async (TuyaConfig body, TuyaCloud tuya) => Results.Json(await tuya.ListAsync(body)));
 // Fork patch, PC power widget: the phone app keeps the Tuya keys and the power card so it can still turn the PC on while
 // this agent is off. Read by the app itself (not the panel's page), over USB or Wi-Fi with the phone's key; null when unset.
-app.MapGet("/api/pcpower/link", (ConfigStore cfg) =>
+app.ForPhone("fork: what the app needs to reach the PC's power card while the PC is off").MapGet("/api/pcpower/link", (ConfigStore cfg) =>
 {
     var c = cfg.Get();
     // a card on the home network needs only its local key; the cloud keys stay here
@@ -1782,7 +1782,7 @@ app.MapPost("/api/lyrics/files", async (LyricsConfig folder, LyricsService lyric
 // Fork: the same song's lyrics translated, for a Synced lyrics widget whose "Translate the lyrics" is on (off by default).
 // The lines go to Gemini when Settings › Lyrics translation has a key, else (or when it refuses) to Google Translate's free
 // endpoint, then MyMemory, once per song and language (kept in memory and on disk).
-app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, LyricsService lyrics,
+app.ForPhone("fork: the translated lyrics of the song on screen").MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, LyricsService lyrics,
     LyricsTranslator translator, SongInfoService songInfo, ConfigStore store, CancellationToken ct) =>
 {
     var device = req.Headers["X-PhoneBox-Device"].ToString();
@@ -1809,7 +1809,7 @@ app.MapGet("/api/lyrics/translation", async (string? widget, HttpRequest req, Me
 });
 // Fork: About the song: Genius's description of the song playing now (translated), or one Gemini writes when Genius has
 // none, for the asking widget ("widget=pageId/widgetId"). The Genius token and the Gemini key stay on this computer.
-app.MapGet("/api/songinfo", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, SongInfoService songInfo, CancellationToken ct) =>
+app.ForPhone("fork: the About the song widget").MapGet("/api/songinfo", async (string? widget, HttpRequest req, MediaMonitor media, ControlDeck deck, SongInfoService songInfo, CancellationToken ct) =>
 {
     var shown = deck.EffectiveMedia(media.Snapshot());
     if (shown?.App == "Internet Radio") shown = null;

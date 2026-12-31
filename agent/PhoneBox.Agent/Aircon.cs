@@ -206,10 +206,10 @@ internal static class ClimateApi
     public static void MapClimate(this WebApplication app)
     {
         // the widgets (also over Wi-Fi: Lan.cs)
-        app.MapGet("/api/aircon", async (AirconService ac, CancellationToken ct) => Results.Json(await ac.StateAsync(ct)));
-        app.MapPost("/api/aircon/send", async (string? id, string? mode, int? temp, string? fan, bool? eco, bool? swingV, bool? swingH, AirconService ac, CancellationToken ct) =>
+        app.ForPhone("fork: the air conditioner widget").MapGet("/api/aircon", async (AirconService ac, CancellationToken ct) => Results.Json(await ac.StateAsync(ct)));
+        app.ForPhone("fork: the air conditioner widget's orders").MapPost("/api/aircon/send", async (string? id, string? mode, int? temp, string? fan, bool? eco, bool? swingV, bool? swingH, AirconService ac, CancellationToken ct) =>
             await (mode is null ? ac.SendAsync(id, ct) : ac.SendStateAsync(new(mode, temp, 0, fan, eco == true, swingV == true, swingH == true), ct)) is { } e ? Results.Json(new { code = e.Code, error = e.Message }, statusCode: 502) : Results.Json(new { ok = true }));
-        app.MapGet("/api/room", async (RoomSensor room) => Results.Json(await room.ReadAsync()));
+        app.ForPhone("fork: the room sensor widget").MapGet("/api/room", async (RoomSensor room) => Results.Json(await room.ReadAsync()));
         // Settings (this computer only)
         app.MapPost("/api/aircon/find", async (AirconService ac, CancellationToken ct) => Results.Json(new { devices = await ac.DiscoverAsync(ct) }));
         app.MapPost("/api/aircon/learn", async (LearnRequest body, AirconService ac, CancellationToken ct) =>
