@@ -27,7 +27,9 @@
     $('acVia').value = tuya ? 'tuya' : 'broadlink';
     $('acProto').value = tcl ? 'tcl112' : '';
     // through Smart Life: power, mode, temperature and fan in its cloud; the TCL signal adds eco and the louvres
-    $('acProto').options[0].textContent = t(tuya ? 's.ac.protoBasic' : 's.ac.protoLearn');
+    const other = $('acProto').options[0]; // its data-i18n too, or the page's next translation pass puts the old text back
+    other.dataset.i18n = tuya ? 's.ac.protoBasic' : 's.ac.protoLearn';
+    other.textContent = t(other.dataset.i18n);
     $('acSel').closest('.field').hidden = $('acFind').hidden = tuya;
     $('acIr').closest('.field').hidden = $('acIrLoad').hidden = !tuya;
     const cur = ac.device && ac.remote ? `${ac.device}/${ac.remote}` : '';
