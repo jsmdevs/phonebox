@@ -61,7 +61,11 @@ body[data-theme="umber"] .card, body[data-theme="slate"] .card, body[data-palett
 
 /* The panel never zooms. Without this, Android's WebView holds back every tap after a cold start to see if a double tap
    (zoom) follows, and two quick taps on a button give no click at all. */
-html { touch-action: manipulation; }
+/* Fork patch: upstream sets this on html. There it also makes the WebView send every touchstart and touchmove as not
+   cancelable, so a held slider (holdDrag) lost the finger to the page after about 9 px. Only what is tapped has it. */
+button, a, label, select, summary { touch-action: manipulation; }
+/* not the phone's players: holding one and moving the finger puts them in order */
+.m-pbtn { touch-action: pan-x pan-y; }
 html, body {
   --card: rgba(var(--card-rgb), var(--card-alpha));
   height: 100%;
