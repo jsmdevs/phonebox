@@ -1,0 +1,41 @@
+/* fork patch: the Fans widget (widgets/fans.js) */
+.fansw { display: flex; flex-direction: column; padding: 10px 12px; gap: 6px; --fan: var(--cpu); }
+.fansw .w-sub.warn { color: var(--warn); }
+.fansw-list { flex: 1; min-height: 0; display: grid; align-content: space-evenly; gap: 6px 10px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; touch-action: pan-x pan-y; }
+.fansw-note { font-size: 12px; color: var(--muted); text-align: center; }
+.fansw-note:empty, .fansw-list:empty { display: none; }
+.fansw-i { min-width: 0; font-variant-numeric: tabular-nums; }
+.fansw-i.max { --fan: var(--warn); }
+.fansw-i.off { --fan: var(--dim); }
+.fansw-n, .fansw-r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fansw-r { color: var(--muted); }
+.fansw-i.max .fansw-p { color: var(--warn); }
+.fansw-i.off .fansw-p, .fansw-i.off .fansw-n { color: var(--muted); }
+
+/* bars */
+.fansw-bars .fansw-i { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(2.4em, auto); align-items: baseline; column-gap: 10px; font-size: 13.5px; }
+.fansw-bars .fansw-r { font-size: 12px; }
+.fansw-bars .fansw-p { font-size: 16px; font-weight: 650; text-align: end; }
+.fansw-bar { grid-column: 1 / -1; height: 5px; margin-top: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.fansw-bar i { display: block; height: 100%; width: 100%; border-radius: 3px; background: var(--fan); transform: scaleX(0); transform-origin: 0 50%; transition: background-color 1.5s; }
+[dir="rtl"] .fansw-bar i { transform-origin: 100% 50%; }
+.fansw-bars.small1 .fansw-i { font-size: 12px; }
+.fansw-bars.small1 .fansw-p { font-size: 13px; }
+.fansw-bars.small1 .fansw-bar { height: 3px; margin-top: 1px; }
+
+/* spinning fans */
+.fansw-spin .fansw-i { display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.2; }
+.fansw-dial { position: relative; flex: none; width: var(--size, 70px); height: var(--size, 70px); margin-bottom: 3px; }
+.fansw-dial svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.fansw-track, .fansw-arc { fill: none; stroke-width: 5; }
+.fansw-track { stroke: var(--line); }
+.fansw-arc { stroke: var(--fan); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke 1.5s; }
+.fansw-blades { fill: var(--fan); transition: fill 1.5s; }
+.fansw-spin .fansw-p { font-size: 17px; font-weight: 650; }
+.fansw-spin .fansw-n { font-size: 12.5px; max-width: 100%; }
+.fansw-spin .fansw-r { font-size: 11.5px; max-width: 100%; }
+.fansw-bars.slim .fansw-i { grid-template-columns: minmax(0, 1fr) auto; }
+.fansw-spin.small1 .fansw-r, .fansw-spin.small2 .fansw-n, .fansw-spin.small3 .fansw-p, .fansw-bars.slim .fansw-r { display: none; }
+.fansw-spin.small1 .fansw-p { font-size: 14px; }
+.fansw-spin.small1 .fansw-n { font-size: 10px; letter-spacing: -.02em; }
+@container (max-width: 190px) { .fansw .w-sub { display: none; } }

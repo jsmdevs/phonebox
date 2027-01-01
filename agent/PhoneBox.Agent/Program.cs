@@ -1321,6 +1321,9 @@ app.MapGet("/api/network/adapters", (ConfigStore cfg) => Results.Json(SystemMoni
 // Settings › widget › Sensor: every LibreHardwareMonitor sensor to pick from (local only, not on the Wi-Fi list)
 app.MapGet("/api/sensors", async (SystemMonitor pc, CancellationToken ct) => Results.Json(new { sensors = await pc.ListSensorsAsync(ct) }));
 
+// Fork patch: Settings › widget › Fans: the fans to name, hide and give a top speed (local only)
+app.MapGet("/api/fans", (SystemMonitor pc) => Results.Json(pc.ListFans()));
+
 // Settings › widget › Home Assistant entities: the picker's list (local only, not on the Wi-Fi allow-list)
 app.MapGet("/api/ha/entities", async (HomeAssistant ha) => Results.Json(await ha.ListEntitiesAsync()));
 // Settings › widget › Home Assistant dashboard: the dashboards and views to pick from (local only, like the entities)

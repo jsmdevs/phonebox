@@ -25,7 +25,7 @@ internal static class NvidiaDemand
     /// and any widget whose metric or metrics name a GPU metric.
     /// </summary>
     public static bool WidgetShown(AgentConfig cfg) => cfg.Widgets(enabledPagesOnly: true).Any(w =>
-        w.Type is "gpu" or "meters"
+        w.Type is "gpu" or "meters" or Fans.WidgetType // fork patch: the graphics card's fan
         || (w.Type == "pet" && w.Bool("reactPc") != false)
         || (w.Type == "games" && w.Bool("hardware") != false)
         || NamesGpuMetric(w.Opt("metric")) || NamesGpuMetric(w.Opt("metrics")));

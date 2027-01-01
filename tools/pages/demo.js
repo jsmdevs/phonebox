@@ -338,6 +338,11 @@
   };
 
   // ---- made-up computer
+  // fork patch: the Fans widget. window.__demoFans replaces it in the UI tests
+  const demoFans = () => window.__demoFans || { board: 'ok', list: [
+    { id: 'Chassis1', name: 'Chassis1', rpm: Math.round(wave(33, 660, 780, 0, 8)), max: 1756 }, { id: 'CPU', name: 'CPU', rpm: Math.round(wave(41, 1050, 1180, 1, 8)), max: 1915 },
+    { id: 'Chassis2', name: 'Chassis2', rpm: Math.round(wave(37, 630, 700, 2, 8)), max: 1707 }, { id: 'Chassis3', name: 'Chassis3', rpm: 1728, max: 1731 },
+    { id: 'CPU_OPT', name: 'CPU_OPT', rpm: Math.round(wave(29, 690, 760, 3, 6)) }, { id: 'gpu:0', name: 'NVIDIA GeForce RTX 4080', rpm: 1429, pct: 30 } ] };
   const demoSensors = () => [
     { id: '/lpc/nct6798d/0/fan/1', name: 'CPU Fan', hardware: 'Nuvoton NCT6798D', value: Math.round(wave(33, 780, 1240, 0, 15)), unit: 'RPM' },
     { id: '/lpc/nct6798d/0/temperature/2', name: 'Motherboard', hardware: 'Nuvoton NCT6798D', value: Math.round(wave(80, 36, 41) * 10) / 10, unit: '°C' },
@@ -394,6 +399,7 @@
         battery: { percent: 72, status: 'battery', secondsRemaining: 8100 },
         // the agent sends only the sensors that widgets name (#1345); the demo has these few
         sensors: demoSensors(),
+        fans: demoFans(),
         // made-up read and write speeds (#1630): the agent sends them while a panel shows them, not on macOS
         disks: [{ name: 'C:', usedGb: 612, totalGb: 1000, isSystem: true, readBps: Math.max(0, wave(19, 2e6, 80e6, 0, 4e6)), writeBps: Math.max(0, wave(29, 1e6, 30e6, 1, 2e6)), tempC: Math.round(wave(53, 38, 46, 0, 0.6) * 10) / 10 },
           { name: 'D:', usedGb: 1450, totalGb: 2000, readBps: Math.max(0, wave(41, 0, 12e6, 2, 1e6)), writeBps: Math.max(0, wave(37, 0, 6e6, 3, 1e6)), tempC: Math.round(wave(61, 33, 36, 2, 0.4) * 10) / 10 }, { name: 'E:', usedGb: 310, totalGb: 4000 }],
@@ -2082,6 +2088,7 @@
       { id: 'c81e728d9d4c', model: 'samsung SM-X200', lastSeen: now() - 140000, via: 'Wi-Fi', webView: 'com.google.android.webview/134.0.6998.135', webviewProblem: null, name: null, pages: null, appVersion: VERSION },
     ]);
     if (path === '/api/sensors') return json({ sensors: demoSensors() });
+    if (path === '/api/fans') return json(demoFans());
     if (path === '/api/network/adapters') return json([{ name: 'Ethernet', description: 'Intel(R) Ethernet Controller I225-V', auto: true },
       { name: 'Wi-Fi', description: 'Intel(R) Wi-Fi 6E AX211 160MHz', auto: true }, { name: 'WireGuard', description: 'WireGuard Tunnel', auto: false }]);
     // ClipboardHistory: the demo plays a widget whose "Remember" option is on, with a few copies

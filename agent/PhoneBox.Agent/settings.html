@@ -2489,6 +2489,7 @@ for (const { id, label } of window.PhoneBoxThemes.slice(1)) {
 <script src="../panel/locale-zz-obs-mixer-sources.js"></script>
 <script src="../panel/locale-zz-phonechoice.js"></script>
 <script src="../panel/locale-zz-remotes.js"></script>
+<script src="../panel/locale-zz-fans.js"></script>
 <script src="../panel/locale-zz-tones.js"></script>
 <script src="../panel/locale-zz-appupdate.js"></script>
 <script src="../panel/locale-zz-microphone-mute.js"></script>
@@ -5260,6 +5261,43 @@ function buildOptionField(w, o, onValChange, stack) {
       fill();
       load();
       return field(h('div', { class: 'row', style: { gap: '8px' } }, search, h('button', { class: 'btn sm', onclick: load }, t('s.js.refresh'))), select, note);
+    }
+    case 'fans': {
+      // Fork patch: the computer's fans (the Fans widget): which ones show, under what name, and their top speed. Kept per
+      // fan as { name, max, hide }, only what was changed. A fan with something saved stays while it isn't listed.
+      const cur = () => { const x = optVal(w, o); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; };
+      const put = (id, key, value) => {
+        const { [id]: mine, ...rest } = cur();
+        const next = { ...(mine || {}) };
+        if (value) next[key] = value; else delete next[key];
+        set(o.key, Object.keys(next).length ? { ...rest, [id]: next } : rest);
+      };
+      const box = h('div', { 'data-fans-option': o.key }), note = h('span', { class: 'hint', hidden: true });
+      const say = (text) => { note.textContent = text; note.hidden = !text; };
+      const row = (f) => {
+        const mine = cur()[f.id] || {};
+        const auto = f.pct != null ? t('s.fans.fromCard') : f.max > 0 ? t('s.fans.fromAsus', { n: f.max }) : t('s.fans.unknown');
+        const label = `${f.name}${f.rpm != null ? ` · ${f.rpm} RPM` : ''}`;
+        return h('div', { 'data-fan': f.id, style: { padding: '8px 0', borderTop: '1px solid var(--line, rgba(127,127,127,.2))' } },
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: mine.hide !== true, 'aria-label': `${t('s.fans.show')}: ${f.name}`, onchange: (e) => put(f.id, 'hide', !e.target.checked) }), h('span', {}, label)),
+          h('div', { class: 'row', style: { gap: '8px', marginTop: '6px' } },
+            h('input', { type: 'text', maxlength: 40, value: mine.name || '', placeholder: t('s.fans.name'), 'aria-label': `${t('s.fans.name')}: ${f.name}`, style: { flex: '1 1 0', minWidth: '0' }, oninput: (e) => put(f.id, 'name', e.target.value.trim()) }),
+            h('input', { type: 'number', min: 1, max: 99999, step: 1, value: mine.max || '', placeholder: auto, title: t('s.fans.max'), 'aria-label': `${t('s.fans.max')}: ${f.name}`, style: { flex: '1 1 0', minWidth: '0' },
+              oninput: (e) => { const n = Math.round(+e.target.value); put(f.id, 'max', n > 0 && n < 100000 ? n : 0); } })));
+      };
+      let seq = 0;
+      const load = async () => {
+        const mine = ++seq;
+        let data = null;
+        try { const r = await fetch('/api/fans'); if (r.ok) data = await r.json(); } catch (_) { }
+        if (mine !== seq) return;
+        const list = (Array.isArray(data?.list) ? data.list : []).filter((f) => typeof f?.id === 'string' && typeof f.name === 'string');
+        const gone = Object.keys(cur()).filter((id) => !list.some((f) => f.id === id)).map((id) => ({ id, name: id }));
+        box.replaceChildren(...[...list, ...gone].map(row));
+        say(!data ? t('s.fans.failed') : data.board === 'closed' ? t('s.fans.closed') : data.board !== 'ok' ? t('s.fans.silent') : list.length ? '' : t('s.fans.none'));
+      };
+      load();
+      return field(box, note, h('button', { type: 'button', class: 'btn sm', onclick: load, style: { margin: '6px 0' } }, t('s.js.refresh')), h('span', { class: 'hint' }, t('s.fans.hint')));
     }
     case 'control-target': {
       let selected = v;
@@ -14230,7 +14268,7 @@ function markForkOptionSeen(w, o) {
 // being new once one is on a page, or NEW_WIDGET_DAYS after the list was first on screen with it.
 // FORK_WIDGET_TYPES only picks the pill's colour. SEED_WIDGET_TYPES: new on the first visit with this list
 // (the fork's latest and what v0.11.4 to v0.13.4 brought); it needs no more entries.
-const FORK_WIDGET_TYPES = new Set(['gamebar', 'songinfo', 'pc-power', 'room', 'aircon', 'hue']);
+const FORK_WIDGET_TYPES = new Set(['gamebar', 'songinfo', 'pc-power', 'room', 'aircon', 'hue', 'fans']);
 const SEED_WIDGET_TYPES = new Set(['gamebar', 'songinfo', 'games', 'numpad', 'truenas', 'audio-devices', 'cpu', 'basalt', 'isp', 'lights']);
 const NEW_WIDGETS_KEY = 'pb-new-widgets', NEW_WIDGET_DAYS = 14;
 let widgetNews = null; // { known: Set of types, fresh: Map of type -> when the list first showed it (ms, 0 = not yet) }
